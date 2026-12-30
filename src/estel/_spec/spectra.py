@@ -817,8 +817,11 @@ def spec_spectra_tensor_prod(
     method: str = "auto",
     cross_matrix: Any = None,
 ) -> dict[str, Any]:
-    """The power spectrum of a tensor product, ``(Nb, Nc, Nc, n'_0, …, n'_{B-1})``. Implements
-    M-PS-TENSORPROD.
+    """The power spectrum of a tensor product, ``(Nb, Nc, Nc, n'_0, …, n'_{B-1})``, in the form
+    first written for LF10: M-PS-TENSORPROD with the rounded frequencies of M-PS-2D and those of
+    M-PS-1D in the blocks, which the library never computed. It stays as a second computation,
+    written apart, that the tests compare with ``spec_spectra_frequency_tensor_prod`` where the
+    two frequencies agree, on 1D blocks of even size.
 
     ``array`` has the spatial axes of the blocks, in block order, after none, one (channels) or
     two (batch, channels) leading axes; it is real, NaN at its missing pixels. ``blocks`` has 2
@@ -1276,7 +1279,8 @@ def spec_spectrum_bins_frequency_tensor_prod(
     n_bins: Any = None,
 ) -> dict[str, Any]:
     """The bins of the spectrum of a tensor product, each mode at the physical frequency of its
-    part in each block. Implements M-PS-FREQ ("Tensor products").
+    part in each block. Implements M-PS-TENSORPROD ("Bins of a block") and M-PS-FREQ ("Tensor
+    products").
 
     The arguments are those of ``spec_spectrum_bins_tensor_prod``. Block a has the bins of
     ``spec_spectrum_bins_frequency_2d`` or ``spec_spectrum_bins_frequency_1d`` on its own sizes.
@@ -1339,8 +1343,8 @@ def spec_spectra_frequency_tensor_prod(
     cross_matrix: Any = None,
 ) -> dict[str, Any]:
     """The power spectrum of a tensor product, ``(Nb, Nc, Nc, n'_0, …, n'_{B-1})``, each mode
-    binned at its physical frequency in each block. Implements M-PS-FREQ ("Tensor
-    products").
+    binned at its physical frequency in each block: that of the library. Implements
+    M-PS-TENSORPROD and M-PS-FREQ ("Tensor products").
 
     The arguments, the choice of estimator, the pairs, the filling, the hard masks, the cropped
     blocks, the prefactors and the errors are those of ``spec_spectra_tensor_prod``

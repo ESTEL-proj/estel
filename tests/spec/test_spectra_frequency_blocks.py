@@ -196,7 +196,7 @@ def test_two_modes_of_the_same_frequency_weigh_the_same_in_every_joint_bin() -> 
     """The card's "Done when": in a product of a 16 x 32 block and a 1D block, the modes (2, 0) and
     (0, 4) of the 2D block, both at 1/8 cycle per pixel, have the same weight in every bin of the
     block, the low-pass bin included, and the fields that hold them, with one mode along the 1D
-    block, the same spectrum in every joint bin, where M-PS-TENSORPROD gives them two spectra."""
+    block, the same spectrum in every joint bin, where the rounded frequencies give them two."""
     bins = spec.spec_spectrum_bins_frequency_tensor_prod((16, 32, 16), (2, 1))
     windows = bins["blocks"][0]["joint_windows"]
     assert windows.shape == (5, 16, 32)

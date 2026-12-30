@@ -387,9 +387,9 @@ class STOperatorTensorProd(STOperator):
         low-pass bin, which holds the frequencies below its band. It needs J_a ≥ 2 + Jmin in every
         block (OP-93), so blocks of at least 16 pixels along each axis at the default J: pass
         ``compute_PS=False`` with a shorter block or with ``J_a = 1``. Where the spectrum falls
-        fast, it can read several times too high with a block that is not periodic, in the low-pass
-        bin of one block at the high frequencies of the other, or with missing pixels, at the high
-        frequencies (maths.md §3.13, "Bias").
+        fast, it can be too high by large factors, which grow with the range of the spectrum: with a
+        block that is not periodic, in the low-pass bin of one block at the high frequencies of the
+        other; with missing pixels, at the high frequencies (maths.md §3.13, "Bias").
     n_bins, Jmin : int, sequence or None
         As for :class:`STOperator`, one value for every block or a list with one entry per block:
         the number of bins of each block, its low-pass bin not counted, by default

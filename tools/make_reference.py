@@ -432,7 +432,6 @@ def _scattering_tensor_prod(module: ModuleType, case: Case) -> Built:
             "L": None,
             "standardize": config.get("standardize", False),
             "cross_matrix": _matrix(config),
-            "compute_PS": False,  # blocks of 8 pixels have no spectrum (OP-93; LF10)
             "ref_batch_mean": False,
             "runs": ["raw"],
         }
@@ -461,7 +460,6 @@ def _statistics_tensor_prod(module: ModuleType, case: Case) -> Built:
         "L": None,
         "standardize": False,
         "cross_matrix": None,
-        "compute_PS": False,  # a block of 8 pixels has no spectrum (OP-93; LF10)
     }
     runs = {
         p["case"]: (False, ["self", "ref", "vector"]),

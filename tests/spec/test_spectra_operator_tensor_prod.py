@@ -277,35 +277,62 @@ def test_files_centres_and_statistics_without_the_spectrum(tmp_path: Path) -> No
         _ = former.bin_centers
 
 
-def test_errors_name_the_block_and_what_to_do() -> None:
-    """At construction: a block too short for the spectrum, options that do not fit the blocks, an
-    estimator that takes no missing pixel, a border that covers a block, joint bins without an
-    observed pixel, options without the spectrum; and a reference without it, or with other
-    bins."""
-    field = _field((1, 1, 16, 16))
-    short = _data(_field((1, 1, 16, 8)))
-    with pytest.raises(ValueError, match=r"block 1 \(Data1D, \(8,\)\).*compute_PS=False"):
-        STOperatorTensorProd(short)
-    plan = _operator(short, compute_PS=False).plan
+def test_a_file_keeps_the_jmin_of_each_block(tmp_path: Path) -> None:
+    """``Jmin`` per block goes through a file: the same plan, the same centres."""
+    data = _data(_field((1, 1, 32, 16)))
+    stats = STOperatorTensorProd(data, [3, 2], [1, 1], Jmin=[1, 0]).apply(data)
+    stats.save(tmp_path / "jmin.npz")
+    loaded = STStatistics.load(tmp_path / "jmin.npz")
+    assert loaded._plan == stats._plan
+    for found, expected in zip(loaded.bin_centers, stats.bin_centers, strict=True):
+        np.testing.assert_array_equal(found, expected)
+    default = STOperatorTensorProd(data, [3, 2], [1, 1]).apply(data).bin_centers
+    assert loaded.bin_centers[0][-1] < default[0][-1]  # J_min = 1 leaves the finest octave out
+
+
+OPTION_ERRORS: list[Any] = [
+    pytest.param((16, 8), {}, ValueError,
+                 r"block 1 \(Data1D, \(8,\)\).*compute_PS=False", id="short"),
+    pytest.param((16, 16), {"n_bins": [4]}, ValueError,
+                 r"n_bins=\[4\]: pass one entry per block \(2\)", id="n-bins-entries"),
+    pytest.param((16, 16), {"Jmin": [0, None]}, TypeError,
+                 r"block 1.*Jmin=None: pass an integer", id="jmin-none"),
+    pytest.param((16, 16), {"spectrum_method": "best"}, ValueError,
+                 r"spectrum_method='best': pass one of", id="method"),
+    pytest.param((16, 16), {"compute_PS": False, "Jmin": 1}, ValueError,
+                 r"Jmin=1: these options act only on the power spectrum", id="jmin-without"),
+    pytest.param((16, 16), {"compute_PS": False, "n_bins": [None, 3]}, ValueError,
+                 r"n_bins=\[None, 3\]: these options act only", id="n-bins-without"),
+    pytest.param((16, 16), {"compute_PS": False, "Jmin": [0]}, ValueError,
+                 r"Jmin=\[0\]: pass one entry per block", id="jmin-entries-without"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("shape", "options", "error", "message"), OPTION_ERRORS)
+def test_errors_of_the_options_name_the_block_and_what_to_do(
+    shape: tuple[int, ...], options: dict[str, Any], error: type[Exception], message: str
+) -> None:
+    """At construction: a block too short for the spectrum, options that do not fit the blocks, and
+    options given without the spectrum."""
+    with pytest.raises(error, match=message):
+        STOperatorTensorProd(_data(_field((1, 1, *shape))), **options)
+
+
+def test_without_the_spectrum_a_short_block_and_the_default_options_are_taken() -> None:
+    """``compute_PS=False`` takes a block of 8 pixels, and options that say the defaults."""
+    plan = _operator(_data(_field((1, 1, 16, 8))), compute_PS=False).plan
     assert isinstance(plan, STPlanTensorProd)
     assert plan.spectrum is None
-    with pytest.raises(ValueError, match=r"n_bins=\[4\]: pass one entry per block \(2\)"):
-        STOperatorTensorProd(_data(field), n_bins=[4])
-    with pytest.raises(TypeError, match=r"block 1.*Jmin=None: pass an integer"):
-        STOperatorTensorProd(_data(field), Jmin=[0, None])  # type: ignore[list-item]
-    with pytest.raises(ValueError, match=r"spectrum_method='best': pass one of"):
-        STOperatorTensorProd(_data(field), spectrum_method="best")
+    zeros: Any = np.array([0, 0])  # the default of every block, as an array
+    _operator(_data(_field((1, 1, 16, 16))), compute_PS=False, Jmin=zeros, n_bins=[None, None])
+
+
+def test_errors_of_the_borders_and_of_the_missing_pixels() -> None:
+    """At construction: an estimator that takes no missing pixel, a border that covers a block, and
+    joint bins without an observed pixel."""
+    field = _field((1, 1, 16, 16))
     with pytest.raises(ValueError, match=r"'fft' does not accept missing pixels"):
         STOperatorTensorProd(_data(field, mask=_hole((16, 16))), spectrum_method="fft")
-    with pytest.raises(ValueError, match=r"Jmin=1: these options act only on the power spectrum"):
-        STOperatorTensorProd(_data(field), compute_PS=False, Jmin=1)
-    with pytest.raises(ValueError, match=r"n_bins=\[None, 3\]: these options act only"):
-        STOperatorTensorProd(_data(field), compute_PS=False, n_bins=[None, 3])
-    with pytest.raises(ValueError, match=r"Jmin=\[0\]: pass one entry per block"):
-        STOperatorTensorProd(_data(field), compute_PS=False, Jmin=[0])
-    zeros: Any = np.array([0, 0])  # the default of every block, as an array
-    _operator(_data(field), compute_PS=False, Jmin=zeros, n_bins=[None, None])
-
     with pytest.raises(ValueError, match=r"bin\(s\) \[.*\] of block 0.*compute_PS=False"):
         _plan((8, 8, 16), (2, 1), (False, True), J=[2, 2], n_bins=[30, None])
     nearly = np.ones((16, 16), dtype=bool)
@@ -313,7 +340,10 @@ def test_errors_name_the_block_and_what_to_do() -> None:
     with pytest.raises(ValueError, match=r"joint bin\(s\), the first \(0, 0\).*nan_mask"):
         _plan((16, 16), (1, 1), (False, True), nearly)
 
-    data = _data(field)
+
+def test_errors_of_a_reference_without_the_spectrum_or_with_other_bins() -> None:
+    """``norm="ref"`` with statistics that hold no spectrum, or another number of bins."""
+    data = _data(_field((1, 1, 16, 16)))
     with_ps, without = _operator(data), _operator(data, compute_PS=False)
     with pytest.raises(ValueError, match=r"the reference holds no power spectrum"):
         with_ps.apply(data, without.apply(data), norm="ref")

@@ -97,9 +97,10 @@ joint bin (3, 0) holds the part of the movie of that size in space that varies s
 ([M-PS-TENSORPROD](../maths.md#313-power-spectrum--m-ps-tensorprod)). The spectrum needs `J ≥ 2` in
 every block, so at least 16 pixels along each axis at the default `J`: pass `compute_PS=False` on a
 shorter block. On a movie that is not periodic or has missing pixels, and whose spectrum falls
-fast, some bins read several times too high: with a law in f⁻⁵ open in time, the low-pass bin of
-space is up to 5 times too high at the high frequencies in time; with a law in f⁻³, every bin is
-right within 11 %.
+fast, some bins can be wrong by large factors, which grow with the range of the spectrum: when
+time is not periodic, the low-pass bin of space at the high frequencies in time, 1.1 to 1.3 times
+too high for a law in f⁻³ and hundreds of times for a law in f⁻⁵
+([Bias](../maths.md#313-power-spectrum--m-ps-tensorprod)).
 
 ```{code-cell} ipython3
 spectrum = np.asarray(stats.full_grid("PS")[0, 0, 0].real)
