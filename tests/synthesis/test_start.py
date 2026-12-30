@@ -8,9 +8,6 @@ unit variance drawn from an explicit key, or the initial field given, as it is; 
 which sets to 0 every mode outside the disc k₁² + k₂² ≤ (min(N₁, N₂)/2)² and keeps the others. The
 statistical thresholds are five standard deviations of the estimator, computed from the number
 of pixels or of modes kept.
-
-On the JAX backend, which has no L-BFGS before step 2 (LF1), the start is still drawn and
-filtered: these tests run there too, except the public shapes, which need a synthesis.
 """
 
 from __future__ import annotations
@@ -56,8 +53,6 @@ def _definition(x: np.ndarray) -> np.ndarray:
 def test_shape_follows_the_target_or_running_shape(backend: Backend) -> None:
     """(n_batch, Nc, N1, N2) of the target, or ``running_shape`` (M-SYN-INIT), seen in the
     fields a synthesis returns: one iteration, the batch and channel axes kept (OP-75)."""
-    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
-        return  # no synthesis on this backend: tests/synthesis/test_api.py checks the error
     target = Data2D(np.random.default_rng(0).standard_normal((2, 16, 16)), pbc=True)
     options: dict[str, Any] = {"compute_PS": False, "max_iter": 1, "st_kwargs": {"J": 2}}
     same = estel.synthesize_from_maps(target, n_batch=3, **options)

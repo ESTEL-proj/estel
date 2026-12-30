@@ -18,6 +18,7 @@ from prove_unchanged import (
     BEYOND,
     EQUAL,
     ERROR,
+    EXPECTED_FAILURES,
     WITHIN,
     Job,
     Names,
@@ -227,8 +228,11 @@ def _raised(kind: str) -> dict[str, Any]:
     return {"outputs": {"error": ("dump", ("raises", kind))}}
 
 
-def test_a_case_that_raises_on_both_trees_proves_nothing_unless_expected() -> None:
-    expected = Job("synthesis-2d", "jax", "float64")
+def test_a_case_that_raises_on_both_trees_proves_nothing_unless_expected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(EXPECTED_FAILURES, ("cross", "jax"), "a reason")
+    expected = Job("cross", "jax", "float64")
     unexpected = Job("2d-periodic", "jax", "float64")
     runs = {expected: _raised("NotImplementedError"), unexpected: _raised("ValueError")}
     differences = {d.where: d for d in compare_runs(runs, runs)}
