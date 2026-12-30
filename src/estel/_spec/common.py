@@ -376,7 +376,9 @@ def spec_stack_batch(
     Its value without normalisation is not NaN for a random field, not standardised: the masks
     alone decide. And, once normalised, the row of the reference that divides it has the sigma it
     needs: the row of the element itself with ``norm="self"``, that of the batch with
-    ``ref_batch_mean``, that of ``ref`` with ``norm="ref"``.
+    ``ref_batch_mean``, that of ``ref`` with ``norm="ref"``. A sigma of ``ref`` that is NaN counts
+    as missing, also when the data made it NaN (a constant map, standardised): a reference of the
+    oracle does not say which.
     """
     n_batch = x.shape[0]
     if norm not in ("self", "ref", "none"):
@@ -462,7 +464,7 @@ def spec_statistics_mean_batch(stats: Statistics) -> Statistics:
     elements that have it. Implements M-MASK-BATCH ("Means over the batch").
 
     ``stats`` come from ``spec_apply_batch_cartesian`` or ``spec_apply_batch_healpix``, not
-    reduced. This is the mean that a loss takes with ``mean_field`` (M-SYN-LOSS, "Batch"), then
+    reduced. This is the mean that a synthesis with ``mean_field`` compares, then
     flattened by ``spec_flatten_canonical`` as statistics of one element; the option
     ``mean_along_batch`` of that function is for a batch that shares its mask. Every element has
     every bin of the spectrum.
