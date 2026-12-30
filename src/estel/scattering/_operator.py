@@ -242,7 +242,8 @@ class STOperator:
     @property
     def L(self) -> int | tuple[int, ...]:  # noqa: N802
         """The number of orientations: an int for single-domain data, one per block for a
-        tensor product."""
+        tensor product, over [0, π) for a 2D block: a 2D block after the first has twice as
+        many, over [0, 2π), along its orientation axes (maths.md M-ORIENT-TENSORPROD)."""
         return self._plan.L
 
     @property
@@ -361,8 +362,23 @@ class STOperatorTensorProd(STOperator):
         one orientation, enters S1 to S4, so each scale axis of a family has J_a + 1 entries
         (maths.md M-LOWPASS, "Tensor products"; M-LP).
     L : sequence or None
-        One number of orientations per block, as a list; by default 4 for a 2D block and 2
-        for a 1D block, which takes 1 or 2 (M-DATA-TENSORPROD).
+        One number of orientations per block, as a list, an entry ``None`` giving the default
+        of the block (M-DATA-TENSORPROD). By default exactly one block carries one sign of
+        frequency and every other block both, so that each distinct product filter of a real
+        field is computed once (M-ORIENT-TENSORPROD):
+
+        - the first 2D block has L_a orientations over [0, π), 4 by default;
+        - every other 2D block has 2 L_a orientations over [0, 2π), L_a being 4 by default: the
+          second half are the conjugates of the first, and its orientation axes have 2 L_a
+          entries;
+        - a 1D block takes 1 or 2, the analytic wavelet and its conjugate, 2 by default; but when
+          every block is 1D, the first has 1 by default.
+
+        For example, 2D + 1D has by default 4 and 2 orientations, 2D + 2D 4 and 8, and
+        1D + 1D 1 and 2: these are the lengths of the orientation axes of ``full_grid``. A given
+        L = 1 in a 1D block beside a 2D block, or in two 1D blocks, leaves product filters out:
+        with 1D blocks alone, pass 1 in one block at most (``[2, 1]``, not ``[None, 1]``, whose
+        first entry is 1 too).
     standardize, cross_matrix
         As for :class:`STOperator` (M-STD, M-CHAN): ``standardize`` True by default (OP-120).
     compute_PS : bool or None

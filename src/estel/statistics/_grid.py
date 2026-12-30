@@ -98,8 +98,9 @@ def orientations_at_tensor_prod(
     L: tuple[int, ...],  # noqa: N803
 ) -> tuple[int, ...]:
     """The orientation shape of a tensor product at the multi-index ``scale``, for the blocks
-    of ``J`` wavelet scales and ``L`` orientations: L_a, or 1 along a block taken at its
-    low-pass scale J_a, which has orientation 0 only (maths.md M-LOWPASS). The chunks of S1 and
+    of ``J`` wavelet scales and ``L`` orientations, the lengths of their orientation axes
+    (``STPlanTensorProd.orientations``): L_a, or 1 along a block taken at its low-pass scale J_a,
+    which has orientation 0 only (maths.md M-LOWPASS). The chunks of S1 and
     S2, each filter of the chunks of S3 and S4, and the rows of the normalisation scales sigma
     have this shape."""
     return tuple(1 if j == n else size for j, n, size in zip(scale, J, L, strict=True))
@@ -161,9 +162,11 @@ class FamilyGrid:
     turned: NDArray[np.bool_] | None = None
     """``(n_kinds, n_orientation_axes)``: the axes of the filters whose scale is paired, along the
     blocks at a wavelet scale (maths.md M-CANON, "Conjugate orientations"): such a filter keeps, of
-    two conjugate orientations, the one at 0 along the first of these axes, and its other
-    orientations are read at 1 - l along each of them. ``None``, with :attr:`exchanged`, when every
-    chunk stores every entry it holds. Read-only."""
+    two conjugate orientations, the one in the first half of the first of these axes, and its
+    other orientations are read half an axis away along each of them (:func:`_half_turn`): at 1 - l
+    along a 1D block with L = 2, at l ± L_a along a 2D block with its orientations over [0, 2π)
+    (M-ORIENT-TENSORPROD). ``None``, with :attr:`exchanged`, when every chunk stores every entry it
+    holds. Read-only."""
     exchanged: NDArray[np.int32] | None = None
     """``(n_kinds,)``: for S4 at j1 = j2, what the Hermitian symmetry leaves out (M-CANON): 1 for an
     auto term, whose entries with l1 after l2 are read with l1 and l2 exchanged; 2 for the order
@@ -285,7 +288,7 @@ class FamilyGrid:
             not n_filters
             or n_axes % n_filters
             or self.partial is not None
-            or (turned & (shapes != 2)).any()
+            or (turned & (shapes % 2 != 0)).any()
             or not np.isin(exchanged, (0, 1, 2)).all()
             or (swapped.any() and (n_filters != 3 or (first[swapped] != second[swapped]).any()))
         ):
@@ -657,10 +660,15 @@ def _read_row(
     pairs = np.array(turned, dtype=bool).reshape(n_filters, n_blocks)
     kept: list[NDArray[np.int64]] = []
     conjugate = np.zeros(size, dtype=bool)
+    lengths = np.array(orientations[:n_blocks], dtype=np.int64)[:, None]
     for of_filter, axes in zip(ell, pairs, strict=True):
-        # The orientation left out: 1 along the first paired axis.
-        conjugate = of_filter[int(np.argmax(axes))] == 1 if axes.any() else np.zeros(size, bool)
-        kept.append(np.where(conjugate[None, :] & axes[:, None], 1 - of_filter, of_filter))
+        # The orientation left out: in the second half of the first paired axis.
+        first = int(np.argmax(axes))
+        conjugate = (
+            2 * of_filter[first] >= orientations[first] if axes.any() else np.zeros(size, bool)
+        )
+        turned_too = conjugate[None, :] & axes[:, None]
+        kept.append(np.where(turned_too, _half_turn(of_filter, lengths), of_filter))
     if exchanged:
         block = orientations[:n_blocks]
         first, second = (np.ravel_multi_index(tuple(k), block) for k in kept[:2])
@@ -675,11 +683,20 @@ def _read_row(
     )
 
 
+def _half_turn(ell: NDArray[np.int64], length: NDArray[np.int64]) -> NDArray[np.int64]:
+    """The orientation of the conjugate filter along an axis of ``length`` orientations that holds
+    each filter and its conjugate: half the axis away (maths.md M-ORIENT-TENSORPROD, "Canonical
+    set"), the other one of the two of a 1D block."""
+    found: NDArray[np.int64] = (ell + length // 2) % length
+    return found
+
+
 def turned_blocks(wavelet: Sequence[bool], paired: Sequence[bool]) -> tuple[bool, ...]:
     """The blocks whose orientation the conjugate filter of a scale exchanges (maths.md M-CANON,
     "Conjugate orientations"): for a paired scale, one that takes a wavelet scale in some blocks
-    (``wavelet``) and whose blocks there all hold a filter and its conjugate (``paired``: a 1D
-    block with L = 2), these blocks; none for any other scale."""
+    (``wavelet``) and whose blocks there all hold each filter and its conjugate (``paired``: a 1D
+    block with L = 2, a 2D block with its orientations over [0, 2π)), these blocks; none for any
+    other scale."""
     found = tuple(bool(w) for w in wavelet)
     if any(found) and all(p for p, w in zip(paired, found, strict=True) if w):
         return found
@@ -688,12 +705,13 @@ def turned_blocks(wavelet: Sequence[bool], paired: Sequence[bool]) -> tuple[bool
 
 def kept_orientations(shape: tuple[int, ...], turned: tuple[bool, ...]) -> tuple[int, ...] | None:
     """The orientations of a filter of the orientation shape ``shape`` that the canonical set
-    keeps, flattened in C order, given its :func:`turned_blocks`: those at 0 along the first of
-    them; ``None`` for all."""
+    keeps, flattened in C order, given its :func:`turned_blocks`: those in the first half of the
+    first of them, 0 along a 1D block; ``None`` for all."""
     if not any(turned):
         return None
     ell = np.indices(shape).reshape(len(shape), -1)
-    return tuple(int(i) for i in np.flatnonzero(ell[turned.index(True)] == 0))
+    first = turned.index(True)
+    return tuple(int(i) for i in np.flatnonzero(2 * ell[first] < shape[first]))
 
 
 def canonical_row(
@@ -708,8 +726,8 @@ def canonical_row(
     whether the entry is real by construction; and its row of ``FamilyGrid.turned``.
 
     ``wavelet`` ``(n_filters, B)`` says which blocks each filter of the chunk takes at a wavelet
-    scale; ``L`` holds the orientations of each block, and ``paired`` whether its two orientations
-    are a filter and its conjugate (a 1D block with L = 2). ``exchanged`` is that of
+    scale; ``L`` holds the length of the orientation axis of each block, and ``paired`` whether it
+    holds each filter and its conjugate (:func:`turned_blocks`). ``exchanged`` is that of
     ``FamilyGrid``; ``auto`` says an auto S1 or S2, real."""
     n_filters = int(wavelet.shape[0])
     full = tuple(L) * n_filters
@@ -949,7 +967,8 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     The statistics are the canonical set (M-CANON, "Tensor products"; :func:`canonical_kinds`), as
     on 1D and 2D data: S4 at j1 = j2 keeps l1 ≤ l2, in the order of the grid, of an auto term and
     the order c1 < c2 of a cross pair; a scale whose blocks at a wavelet scale are all 1D blocks
-    with L_a = 2 keeps one of two conjugate orientations; real entries are mean, var, the auto S1
+    with L_a = 2 or 2D blocks with their orientations over [0, 2π) (M-ORIENT-TENSORPROD) keeps one
+    of two conjugate orientations; real entries are mean, var, the auto S1
     and S2, the diagonal of S4 and every entry whose last filter is the low-pass filter in every
     block."""
     nc, n_blocks = plan.n_channels, plan.n_blocks
@@ -965,7 +984,7 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
         names = [n for p in (*scales, *orientations) for n in block_axes_tensor_prod(p, n_blocks)]
         shape = (nc, nc, *tuple(plan.n_scales) * len(scales))
         return _canonical_family(
-            name, ("c1", "c2", *names), shape, rows, plan.J, plan.L, plan.paired
+            name, ("c1", "c2", *names), shape, rows, plan.J, plan.orientations, plan.paired
         )
 
     rows_12 = _product_rows_tensor_prod(

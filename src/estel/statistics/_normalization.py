@@ -33,6 +33,7 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ..backend._protocol import Backend
+from ..wavelets._operator_tensor_prod import full_turn_blocks_tensor_prod
 from ._arrays import constant, device_of
 from ._grid import orientations_at_tensor_prod
 from ._layout import (
@@ -105,13 +106,24 @@ class BlocksTensorProd(NamedTuple):
     """The geometry of each block, by class name (``"Data2D"``, ``"Data1D"``)."""
     J: tuple[int, ...]
     L: tuple[int, ...]
+    """L_a, over [0, π) for a 2D block (``STPlanTensorProd.L``)."""
     lowpass: tuple[bool, ...]
     """Whether each block has a low-pass filter (M-LP)."""
 
+    @property
+    def orientations(self) -> tuple[int, ...]:
+        """The orientations of sigma at a wavelet scale, the lengths of the orientation axes:
+        2 L_a for a 2D block after the first, L_a for any other (M-ORIENT-TENSORPROD). They follow
+        from the geometries, so that the files need not record them."""
+        turns = full_turn_blocks_tensor_prod(
+            [2 if name == "Data2D" else 1 for name in self.geometries]
+        )
+        return tuple(2 * n if turn else n for n, turn in zip(self.L, turns, strict=True))
+
     def row_shape(self, scale: tuple[int, ...]) -> tuple[int, ...]:
-        """The orientations of sigma at the multi-index ``scale``: L_a, or 1 along a block at
-        its low-pass scale (M-LP)."""
-        return orientations_at_tensor_prod(scale, self.J, self.L)
+        """The orientations of sigma at the multi-index ``scale``: those of each block, or 1 along
+        a block at its low-pass scale (M-LP)."""
+        return orientations_at_tensor_prod(scale, self.J, self.orientations)
 
 
 def blocks_tensor_prod(plan: STPlanTensorProd) -> BlocksTensorProd:
@@ -133,14 +145,19 @@ class RowsSingleDomain(NamedTuple):
     lowpass: int | None
     """The low-pass scale J, or ``None`` when the statistics have none."""
 
+    @property
+    def orientations(self) -> tuple[int, ...]:
+        """The orientations of sigma at a wavelet scale, ``(L,)``."""
+        return self.L
+
     def row_shape(self, scale: tuple[int, ...]) -> tuple[int, ...]:
         """The orientations of sigma at the scale ``(j,)``: L, or 1 at the low-pass scale."""
         return (1,) if scale[0] == self.lowpass else self.L
 
 
 RowShapes = BlocksTensorProd | RowsSingleDomain
-"""What gives the orientations of each row of sigma: ``row_shape(scale)``, and ``L``, those of a
-wavelet scale."""
+"""What gives the orientations of each row of sigma: ``row_shape(scale)``, and ``orientations``,
+those of a wavelet scale."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -166,7 +183,7 @@ class _NormReference:
     (``_grid.auto_scales_single_domain``);
     ``(Nc, J'_0, …)`` in a tensor product (``_grid.auto_scales_tensor_prod``)."""
     n_orientations: int
-    """L; in a tensor product, the product of the L_a."""
+    """L; in a tensor product, the product of the lengths of the orientation axes."""
     ref_batch_mean: bool
     """Whether the reference was averaged over the batch."""
     blocks: BlocksTensorProd | None = None
@@ -205,7 +222,7 @@ class _NormReference:
         scale and placed in the grid of the channels and the scales."""
         backend = _registry.backend_object_of(self.sigma)
         xp = backend.xp
-        full = self.row_shapes.L
+        full = self.row_shapes.orientations
         positions, shapes, starts = self.rows()
         n_ref = int(self.sigma.shape[0])
         grid_shape = tuple(int(n) for n in self.present.shape)
@@ -607,7 +624,7 @@ def normalize(
         spectrum = reference.spectrum.present.tobytes()
     key = (layout, present.shape, present.tobytes(), spectrum)
     tables = _norm_tables(*key)
-    divide = _compiled_division(backend.name, *key, n_axes=len(reference.row_shapes.L))
+    divide = _compiled_division(backend.name, *key, n_axes=len(reference.row_shapes.orientations))
     chunks = map_tables(backend, tables.transform, buffer)
     factors = _divisor_tables(backend, tables, reference, buffer)
     sigma_ps = reference.sigma_ps if spectrum is not None else None

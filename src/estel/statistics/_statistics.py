@@ -24,6 +24,7 @@ the reductions applied are static.
 from __future__ import annotations
 
 import functools
+import math
 import os
 import warnings
 from collections.abc import Sequence
@@ -46,7 +47,13 @@ from ..scattering._plan import (
 from ..wavelets._checks import _is_int
 from . import _layout as compact
 from ._arrays import constant, device_of, dtype_name
-from ._grid import CONJUGATED, NEGATED, OTHER_ORDER, FamilyGrid
+from ._grid import (
+    CONJUGATED,
+    N_FILTERS,
+    NEGATED,
+    OTHER_ORDER,
+    FamilyGrid,
+)
 from ._layout import Chunked, Copy, FamilyChunks, Layout, Pack, Take, Unpack
 from ._normalization import (
     NORMS,
@@ -347,7 +354,8 @@ class STStatistics:
         without those that equal another one or its conjugate (in S4 at j1 = j2, l1 > l2 of an
         auto term and the order c1 > c2 of a cross pair; on 1D data with L = 2, the orientation 1;
         in a tensor product, one of two conjugate orientations at the scales whose blocks at a
-        wavelet scale are all 1D blocks with L = 2). A coefficient real by construction gives one
+        wavelet scale are all 1D blocks with L = 2 or 2D blocks after the first, whose
+        orientations cover [0, 2π)). A coefficient real by construction gives one
         value: mean, var, the auto S1 and S2, PS, the diagonal of S4, and every term whose last
         filter is the low-pass filter (in every block of a tensor product). Any other gives two,
         its real part then its imaginary part, the cross-channel S1 and S2 included. The squared
@@ -618,7 +626,7 @@ class STStatistics:
                 f"the file {path} is damaged or was not written by ESTEL: compute the statistics "
                 "again and save them with STStatistics.save."
             ) from error
-        _check_plan_unchanged(statistics._plan, content["plan"])
+        _check_plan_unchanged(statistics, content["plan"])
         return statistics
 
     # ------------------------------------------------------------------ internals
@@ -1281,12 +1289,31 @@ def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
         )
 
 
-def _check_plan_unchanged(plan: Any, spec: dict[str, Any]) -> None:
+def _check_plan_unchanged(statistics: STStatistics, spec: dict[str, Any]) -> None:
     """The plan rebuilt from the parameters of a file gives what the file records: the NaN
-    threshold of single-domain data. Checked once the file has been read, so that statistics of
-    another version of ESTEL are recomputed rather than reported as damaged. A tensor product
-    records nothing of the kind since LF6 (:func:`_check_lowpass_scale`)."""
+    threshold of single-domain data, the orientations of the blocks of a tensor product. Checked
+    once the file has been read, so that statistics of another version of ESTEL are recomputed
+    rather than reported as damaged."""
+    plan: Any = statistics._plan
     if "blocks" in spec:
+        # The orientation axes of the first filter of each family of S1 to S4 that the file holds,
+        # whole since ``select`` takes the channels only; none in a selection of mean or var, whose
+        # reference still has the orientations of sigma.
+        expected, reference = plan.orientations, statistics._reference
+        axes = {
+            grid.orientations[: len(expected)]
+            for grid in statistics._layout.grids
+            if grid.name in N_FILTERS
+        }
+        if axes - {expected} or (
+            reference is not None and reference.n_orientations != math.prod(expected)
+        ):
+            raise ValueError(
+                "the file holds the statistics of a tensor product with other orientations than "
+                f"those of this version, {list(expected)} in its blocks: a 2D block after the "
+                "first now covers [0, 2π) (maths.md M-ORIENT-TENSORPROD). Compute the statistics "
+                "again and save them with STStatistics.save."
+            )
         return
     if plan.nan_threshold != spec.get("nan_threshold"):
         raise ValueError(
