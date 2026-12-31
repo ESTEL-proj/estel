@@ -603,7 +603,8 @@ class TorchBackend:
         state: LbfgsState | None = None,
     ) -> LbfgsResult:
         x0 = _real(x0, "x0")
-        return _optim.lbfgs(
+        run = _optim.lbfgs_on_cpu if x0.device.type == "mps" else _optim.lbfgs
+        return run(
             _real_scalar(fun),
             x0,
             lr=lr,

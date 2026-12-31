@@ -24,7 +24,7 @@ from torch.utils._pytree import tree_leaves
 
 import estel
 from estel.backend import _registry
-from estel.backend.torch import _primitives
+from estel.backend.torch import _optim, _primitives
 from estel.data import _moments
 from tests._tolerances import MPS, ROUNDING
 
@@ -148,6 +148,28 @@ def test_a_synthesis_in_float64_from_statistics_on_mps_is_refused(
     monkeypatch.setattr("estel.synthesis._api.device_of", lambda _: "mps")
     with pytest.raises(ValueError, match=r"set_default_dtype\('float32'\)"):
         estel.synthesize_from_stats(stats, n_batch=1, max_iter=1)
+
+
+def test_lbfgs_with_its_vectors_on_the_cpu_is_lbfgs() -> None:
+    """The way L-BFGS runs for MPS, on a point of the CPU, gives the iterates of the plain driver bit
+    for bit; a run stopped after 3 iterations resumes from its state on either."""
+    scale = torch.linspace(1.0, 30.0, 12)
+    x0 = torch.from_numpy(np.random.default_rng(4).standard_normal(12).astype(np.float32))
+    options = {
+        "lr": 1.0, "max_eval": 40, "history_size": 5, "tolerance_grad": 0, "tolerance_change": 0
+    }  # fmt: skip
+
+    def fun(x: torch.Tensor) -> torch.Tensor:
+        return ((scale * x) ** 2).sum() + (x**4).sum()
+
+    whole = _optim.lbfgs(fun, x0, max_iter=8, **options)
+    again = _optim.lbfgs_on_cpu(fun, x0, max_iter=8, **options)
+    assert torch.equal(again.x, whole.x) and torch.equal(again.losses, whole.losses)
+    assert again.n_evals == whole.n_evals
+    first = _optim.lbfgs_on_cpu(fun, x0, max_iter=3, **options)
+    for resume in (_optim.lbfgs, _optim.lbfgs_on_cpu):
+        rest = resume(fun, first.x, max_iter=5, state=first.state, **options)
+        assert torch.equal(rest.x, whole.x)
 
 
 def _sums_of_mps(monkeypatch: pytest.MonkeyPatch) -> None:
