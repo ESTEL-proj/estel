@@ -76,7 +76,7 @@ def _planes(rng: np.random.Generator) -> Iterator[Row]:
 
 def _geometries(rng: np.random.Generator) -> Iterator[Row]:
     yield Row("1D 65,536", rng.standard_normal(2**16), _series)
-    yield Row("HEALPix 32", rng.standard_normal(12 * 32**2), estel.DataHealpix)
+    yield Row("HEALPix depth 5", rng.standard_normal(12 * 4**5), estel.DataHealpix)
     yield Row("film 64² x 32", rng.standard_normal((64, 64, 32)), _film, runs=1)
     large = rng.standard_normal((128, 128, 32))
     yield Row("film 128² x 32", large, _film, runs=1, warm=False, float64=False)
@@ -113,7 +113,7 @@ def _statistics(row: Row, device: str, dtype: Any, timed: bool = True) -> Any:
         return operator.apply(data).to_vector()
 
     def with_gradient() -> Any:
-        x = torch.from_numpy(row.field).to(data.array.dtype).to(device).requires_grad_(True)
+        x = data.array.clone().requires_grad_(True)  # already on the device
         vector = operator.apply(row.data(x)).to_vector()
         return vector.detach(), torch.autograd.grad((vector**2).sum(), x)[0]
 
@@ -141,6 +141,8 @@ def _table(rows: Iterator[Row], devices: list[str], rtol: float, atol: float) ->
                 if "out of memory" not in str(error):
                     raise
                 print(f"{line}  out of memory", flush=True)
+                if device == "mps":
+                    torch.mps.empty_cache()
                 continue
             line += f"{forward:10.3f} s{both:10.3f} s"
             if expected is None:
@@ -156,8 +158,8 @@ def _table(rows: Iterator[Row], devices: list[str], rtol: float, atol: float) ->
             print(line, flush=True)
 
 
-def _synthesis(field: np.ndarray[Any, Any], device: str) -> tuple[float, float]:
-    """The time per evaluation of the loss with its gradient, and the last loss."""
+def _synthesis(field: np.ndarray[Any, Any], device: str) -> tuple[float, int, float]:
+    """The time per evaluation of the loss with its gradient, their number, and the last loss."""
     estel.set_default_device(device)
     estel.set_default_dtype("float32")
     data = _plane(field)
@@ -166,7 +168,8 @@ def _synthesis(field: np.ndarray[Any, Any], device: str) -> tuple[float, float]:
     start = time.perf_counter()
     result = estel.synthesize_from_maps(data, max_iter=ITERATIONS)
     _wait(device)
-    return (time.perf_counter() - start) / result.n_evals, float(np.asarray(result.losses)[-1])
+    seconds = (time.perf_counter() - start) / result.n_evals
+    return seconds, result.n_evals, float(np.asarray(result.losses)[-1])
 
 
 def _syntheses_and_sums(rng: np.random.Generator, devices: list[str]) -> None:
@@ -176,8 +179,11 @@ def _syntheses_and_sums(rng: np.random.Generator, devices: list[str]) -> None:
     for n in SYNTHESES:
         field = rng.standard_normal((n, n))
         for device in devices:
-            seconds, loss = _synthesis(field, device)
-            print(f"{f'{n}²':16}{device:8}{seconds:14.3f} s   {loss:.6g}", flush=True)
+            seconds, n_evals, loss = _synthesis(field, device)
+            print(
+                f"{f'{n}²':16}{device:8}{seconds:14.3f} s   {loss:.6g} ({n_evals} evaluations)",
+                flush=True,
+            )
     print("\nrelative error of one float32 sum of squares over the pixels")
     for n in SUMS:
         x = torch.from_numpy(rng.standard_normal((1, 1, n, n)).astype(np.float32))
