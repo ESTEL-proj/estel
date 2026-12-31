@@ -185,66 +185,83 @@ def test_gram_sum_is_the_matrix_product_by_blocks(
     )
 
 
-def _sums_in_real(backend: Backend, z: Any, ways: str, real: bool) -> list[Any]:
-    """The products asked by ``ways`` of the maps ``z``, 5 of ``a`` then 2 of ``b``: by
-    ``gram_sums_in_real`` or by ``gram_sum``."""
+def _sums(z: Any, ways: str, form: Any) -> list[Any]:
+    """The products asked by ``ways`` of the maps ``z``, 5 of ``a`` then 2 of ``b``: by the
+    function ``form``, or by ``gram_sum``."""
     a, b = z[..., :5, :], z[..., 5:, :]
-    if real:
-        found = _moments.gram_sums_in_real(a, b if "S3" in ways else None, "S4" in ways)
+    if form is not None:
+        found = form(a, b if "S3" in ways else None, "S4" in ways)
         assert [g is not None for g in found] == ["S3" in ways, "S4" in ways]
         return [g for g in found if g is not None]
     return [gram_sum(a, b)] * ("S3" in ways) + [gram_sum(a)] * ("S4" in ways)
 
 
+_IN_REAL, _BY_PIXEL = _moments.gram_sums_in_real, _moments.gram_sums_by_pixel
+
+
 @pytest.mark.parametrize(
-    ("block", "ways"),
-    [(5, "S3"), (5, "S4"), (5, "S3 and S4"), (13, "S3 and S4"), (100, "S3 and S4")],
+    ("form", "block", "ways"),
+    [
+        (_IN_REAL, 5, "S3"),
+        (_IN_REAL, 5, "S4"),
+        (_IN_REAL, 5, "S3 and S4"),
+        (_IN_REAL, 13, "S3 and S4"),
+        (_IN_REAL, 100, "S3 and S4"),
+        (_BY_PIXEL, 100, "S3"),
+        (_BY_PIXEL, 100, "S4"),
+        (_BY_PIXEL, 100, "S3 and S4"),
+    ],
 )
-def test_gram_sums_in_real_are_the_complex_products(
-    backend: Backend, dtype: DType, block: int, ways: str, monkeypatch: pytest.MonkeyPatch
+def test_the_other_forms_of_the_complex_products(
+    backend: Backend,
+    dtype: DType,
+    form: Any,
+    block: int,
+    ways: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """maths_step2.md M-GRAM, LF102: one real product gives ``a b^H`` and ``a a^H``, together or
-    alone, with the values and the gradient of ``gram_sum``: 13 pixels in blocks with a remainder
-    (5), in one block (13), or below one block (100); two maps in the batch."""
+    """maths_step2.md M-GRAM, LF102: one real product, or the products pixel by pixel, give
+    ``a b^H`` and ``a a^H``, together or alone, with the values and the gradient of ``gram_sum``:
+    13 pixels in blocks with a remainder (5), in one block (13), or below one block (100); two maps
+    in the batch."""
     monkeypatch.setattr(_moments, "GRAM_BLOCK", block)
     pairs = backend.asarray(np.random.default_rng(7).standard_normal((2, 3, 7, 13, 2)), dtype)
 
-    def loss(x: Any, real: bool) -> Any:
-        found = _sums_in_real(backend, backend.real_pairs_to_complex(x), ways, real)
+    def loss(x: Any, form: Any) -> Any:
+        found = _sums(backend.real_pairs_to_complex(x), ways, form)
         return sum(backend.xp.sum(backend.complex_to_real_pairs(g) ** 2) for g in found)
 
     z = backend.real_pairs_to_complex(pairs)
-    for got, expected in zip(
-        _sums_in_real(backend, z, ways, True), _sums_in_real(backend, z, ways, False), strict=True
-    ):
+    for got, expected in zip(_sums(z, ways, form), _sums(z, ways, None), strict=True):
         assert str(backend.to_numpy(got).dtype) == COMPLEX[dtype]
         np.testing.assert_allclose(
             backend.to_numpy(got), backend.to_numpy(expected), rtol=0, atol=RTOL[dtype]
         )
     slopes = [
-        backend.to_numpy(backend.value_and_grad(lambda x, r=r: loss(x, r))(pairs)[1])
-        for r in (True, False)
+        backend.to_numpy(backend.value_and_grad(lambda x, f=f: loss(x, f))(pairs)[1])
+        for f in (form, None)
     ]
     scale = np.max(np.abs(slopes[1]))
     np.testing.assert_allclose(slopes[0], slopes[1], rtol=0, atol=RTOL[dtype] * scale)
 
 
 @pytest.mark.slow
-def test_gram_sums_in_real_to_second_order(
-    backend: Backend, dtype: DType, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("form", [_IN_REAL, _BY_PIXEL])
+def test_the_other_forms_to_second_order(
+    backend: Backend, dtype: DType, form: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The second derivatives of ``gram_sums_in_real`` are those of ``gram_sum``. Slow: second
-    order belongs to the full tier."""
+    """The second derivatives of the two other forms are those of ``gram_sum``. Slow: second order
+    belongs to the full tier."""
     monkeypatch.setattr(_moments, "GRAM_BLOCK", 5)
     rng = np.random.default_rng(8)
     x, v = (backend.asarray(rng.standard_normal((2, 1, 7, 13, 2)), dtype) for _ in range(2))
 
-    def loss(x: Any, real: bool) -> Any:
-        found = _sums_in_real(backend, backend.real_pairs_to_complex(x), "S3 and S4", real)
+    def loss(x: Any, form: Any) -> Any:
+        found = _sums(backend.real_pairs_to_complex(x), "S3 and S4", form)
         return sum(backend.xp.sum(backend.complex_to_real_pairs(g) ** 2) for g in found)
 
-    got = backend.to_numpy(backend.hvp(lambda y: loss(y, True), x, v))
-    expected = backend.to_numpy(backend.hvp(lambda y: loss(y, False), x, v))
+    got = backend.to_numpy(backend.hvp(lambda y: loss(y, form), x, v))
+    expected = backend.to_numpy(backend.hvp(lambda y: loss(y, None), x, v))
     scale = np.max(np.abs(expected))
     np.testing.assert_allclose(got, expected, rtol=0, atol=RTOL[dtype] * scale)
 

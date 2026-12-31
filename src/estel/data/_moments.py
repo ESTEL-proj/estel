@@ -18,8 +18,8 @@ second order (reference, §3.2.3):
   OP-11, OP-36);
 * :func:`gram_sum`: the sums over the pixels of every product of two maps of a set, as one
   matrix product (maths_step2.md M-GRAM): the second-layer sums of a level;
-* :func:`gram_sums_in_real`: the same sums of complex maps from one real product, where the
-  backend is faster so (:func:`in_real_products`);
+* :func:`gram_sums_in_real` and :func:`gram_sums_by_pixel`: the same sums of complex maps, from one
+  real product or pixel by pixel, where the backend is faster so (:func:`gram_way`);
 * :func:`remove_mean`: the mean of each map of the data removed, twice (M-COV);
 * :func:`standardize`: STL's ``standardize`` with ``mean_field=False`` (M-MOM).
 
@@ -174,11 +174,42 @@ def gram_sum(a: Any, b: Any = None) -> Any:
     return xp.astype(xp.sum(xp.stack(parts, axis=0), axis=0), a.dtype)
 
 
-def in_real_products(a: Any) -> bool:
-    """Whether the Gram products of the complex maps ``a``, ``(..., P, n)``, are taken by
-    :func:`gram_sums_in_real`: above one block of pixels, where the backend is faster so
-    (``_registry.prefers_real_products``: PyTorch's MPS)."""
-    return int(a.shape[-1]) > GRAM_BLOCK and _registry.prefers_real_products(a)
+COMPLEX_PRODUCT_LIMIT = 2048
+"""The number of pixels above which PyTorch's MPS adds a complex matrix product term by term, in a
+slow kernel (https://github.com/pytorch/pytorch/issues/198182): from there on,
+:func:`gram_sums_in_real`."""
+PIXEL_TABLE = 4_000_000
+"""The most numbers that :func:`gram_sums_by_pixel` holds at once, 32 MB in complex64."""
+
+
+def gram_way(a: Any, n_others: int) -> Callable[[Any, Any, bool], tuple[Any, Any]] | None:
+    """How the products of the complex maps ``a``, ``(..., P, n)``, with ``n_others`` maps are taken
+    where the backend has a slow complex matrix product (``_registry.prefers_real_products``:
+    PyTorch's MPS): :func:`gram_sums_in_real` above :data:`COMPLEX_PRODUCT_LIMIT` pixels; below,
+    :func:`gram_sums_by_pixel` when the leading axes hold one entry, one map at one orientation of
+    the band, where a product costs 2.5 ms whatever its size on an Apple M1 Pro (LF102), and the
+    table of the products is small. ``None``: by :func:`gram_sum`, as on every other device."""
+    if not _registry.prefers_real_products(a):
+        return None
+    *lead, p, n = (int(size) for size in a.shape)
+    if n > COMPLEX_PRODUCT_LIMIT:
+        return gram_sums_in_real
+    small = p * n_others * n <= PIXEL_TABLE
+    return gram_sums_by_pixel if small and all(size == 1 for size in lead) else None
+
+
+def gram_sums_by_pixel(a: Any, b: Any = None, with_gram: bool = True) -> tuple[Any, Any]:
+    """The results of :func:`gram_sums_in_real` without any matrix product: the maps multiplied
+    pixel by pixel, every pair at once, then summed. For few pixels: the sums are plain ones, in the
+    precision of the data, and the table holds ``P x (P + Q) x n`` numbers."""
+    xp = _registry.backend_object_of(a).xp
+    p = int(a.shape[-2]) if with_gram else 0
+    if b is None:
+        others = a
+    else:
+        others = xp.concat([a, b], axis=-2) if with_gram else b
+    found = xp.sum(a[..., :, None, :] * xp.conj(others)[..., None, :, :], axis=-1)
+    return None if b is None else found[..., p:], found[..., :p] if with_gram else None
 
 
 def gram_sums_in_real(a: Any, b: Any = None, with_gram: bool = True) -> tuple[Any, Any]:

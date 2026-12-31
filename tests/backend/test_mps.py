@@ -92,6 +92,24 @@ def test_sums_are_in_double_precision_but_on_mps(
     assert _registry.prefers_real_products(z) is (device == "mps")
 
 
+@pytest.mark.parametrize(
+    ("device", "shape", "way"),
+    [
+        ("mps", (2, 4, 16, 4096), "gram_sums_in_real"),
+        ("mps", (1, 1, 11, 2048), "gram_sums_by_pixel"),
+        ("mps", (1, 4, 11, 2048), None),  # several orientations: PyTorch's batched product
+        ("mps", (1, 1, 60, 2048), None),  # the table of the products would be too large
+        ("cpu", (1, 1, 11, 2048), None),
+        ("cuda:0", (2, 4, 16, 4096), None),
+    ],
+)
+def test_the_form_of_the_products(device: str, shape: tuple[int, ...], way: str | None) -> None:
+    with FakeTensorMode():
+        rows = torch.empty(shape, dtype=torch.complex64, device=device)
+    found = _moments.gram_way(rows, shape[-2] + 1)
+    assert (None if found is None else found.__name__) == way
+
+
 class _Lengths(TorchDispatchMode):  # type: ignore[no-untyped-call]  # unannotated in torch
     """Records the number of terms that each matrix product adds."""
 
@@ -173,8 +191,10 @@ def test_lbfgs_with_its_vectors_on_the_cpu_is_lbfgs() -> None:
 
 
 def _sums_of_mps(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The sums and the products of MPS on the CPU, the pixels cut in blocks of 7."""
+    """The sums and the products of MPS on the CPU, the pixels cut in blocks of 7: the real products
+    above 40 pixels, pixel by pixel below."""
     monkeypatch.setattr(_moments, "GRAM_BLOCK", 7)
+    monkeypatch.setattr(_moments, "COMPLEX_PRODUCT_LIMIT", 40)
     monkeypatch.setattr(_primitives, "sum_dtype", lambda x: x.dtype)
     monkeypatch.setattr(_primitives, "prefers_real_products", lambda x: True)
 
@@ -237,6 +257,7 @@ def test_the_operator_runs_on_arrays_named_mps(monkeypatch: pytest.MonkeyPatch) 
     """The forward pass on fake arrays of the device ``mps``, with its products: every array of the
     plan goes there, none in double precision, and no operation mixes it with the CPU."""
     monkeypatch.setattr(_moments, "GRAM_BLOCK", 7)
+    monkeypatch.setattr(_moments, "COMPLEX_PRODUCT_LIMIT", 100)
     data, build = _data("2D masked")
     _registry._device = "mps"
     with FakeTensorMode(allow_non_fake_inputs=True), _NoDouble():  # type: ignore[no-untyped-call]
