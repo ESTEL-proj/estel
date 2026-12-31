@@ -217,6 +217,8 @@ def set_device(device: str) -> None:
             "device, from 0) or 'mps' (the GPU of a Mac)."
         )
     _check_device(_current, _module(_current), device, caller)
+    if device == "mps":  # now rather than at the first operator: it refuses an old PyTorch
+        _module(_current).ensure_full_precision(device, "float32")
     _device = device
 
 

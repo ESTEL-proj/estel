@@ -175,11 +175,12 @@ def gram_sum(a: Any, b: Any = None) -> Any:
 
 
 COMPLEX_PRODUCT_LIMIT = 2048
-"""The number of pixels above which PyTorch's MPS adds a complex matrix product term by term, in a
-slow kernel (https://github.com/pytorch/pytorch/issues/198182): from there on,
-:func:`gram_sums_in_real`."""
+"""The number of pixels above which :func:`gram_sums_in_real` is used on PyTorch's MPS: the size
+from which PyTorch takes a slow kernel for a complex ``mm``
+(https://github.com/pytorch/pytorch/issues/198182), and the fastest limit measured (LF102)."""
 PIXEL_TABLE = 4_000_000
-"""The most numbers that :func:`gram_sums_by_pixel` holds at once, 32 MB in complex64."""
+"""The most numbers in the table of :func:`gram_sums_by_pixel`, 32 MB in complex64; its gradient
+builds two such tables."""
 
 
 def gram_way(a: Any, n_others: int) -> Callable[[Any, Any, bool], tuple[Any, Any]] | None:

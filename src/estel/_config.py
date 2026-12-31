@@ -74,7 +74,7 @@ def set_default_device(device: str) -> None:
     Parameters
     ----------
     device : str
-        ``"cpu"``, ``"cuda"``, ``"cuda:N"`` or ``"mps"`` (PyTorch only).
+        ``"cpu"``, ``"cuda"``, ``"cuda:N"`` or ``"mps"`` (PyTorch only, 2.15 or later).
     """
     _registry.set_device(device)
 

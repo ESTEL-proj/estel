@@ -161,8 +161,13 @@ def test_an_old_pytorch_is_refused_on_mps(monkeypatch: pytest.MonkeyPatch) -> No
         _registry.ensure_full_precision("torch", "mps", "float32")
     monkeypatch.setattr(torch, "__version__", "2.14.1")
     _registry.ensure_full_precision("torch", "cpu", "float32")
-    with pytest.raises(RuntimeError, match=r"needs PyTorch 2\.15 .*set_default_device\('cpu'\)"):
+    monkeypatch.setattr(_primitives, "available_devices", lambda: ("cpu", "mps"))
+    message = r"needs PyTorch 2\.15 .*set_default_device\('cpu'\)"
+    with pytest.raises(RuntimeError, match=message):
         _registry.ensure_full_precision("torch", "mps", "float32")
+    with pytest.raises(RuntimeError, match=message):
+        estel.set_default_device("mps")
+    assert _registry.default_device() == "cpu"
 
 
 def test_a_synthesis_in_float64_from_statistics_on_mps_is_refused(

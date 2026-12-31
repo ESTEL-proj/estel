@@ -68,10 +68,11 @@ estel.set_default_device("mps")
 - **Not in CI, and its tolerances are not calibrated.** On a Mac, from a checkout,
   `ESTEL_TEST_MPS=1 pytest tests/backend/test_mps.py` compares the statistics with those of the
   CPU in float64, and `python -m bench.mps_timings` times both devices in about a minute.
-- **PyTorch 2.15 or later.** Older ones can give wrong gradients on this device, silently: ESTEL
-  refuses them there.
+- **PyTorch 2.15 or later.** ESTEL was not checked with older ones on this device, where some give
+  wrong gradients, silently: it refuses them there.
 - **What to put on it:** 2D fields from 256² on, HEALPix maps and films. Statistics with the gradient
-  of a loss, on an Apple M1 Pro, one run on 31 December 2026, the CPU's time over the GPU's: 1.0 for
+  of a loss, on an Apple M1 Pro, one run on 31 December 2026, before the last changes of the
+  products of small maps, the CPU's time over the GPU's: 1.0 for
   a 2D field of 128², 1.9 at 256², 3.5 at 512², 4.3 at 1024²; 4.6 and 6.4 for HEALPix maps of depth 5
   and 6; 2.0 and 2.7 for films of 64² × 32 and 128² × 32. For 1D series, expect no gain below some
   500,000 pixels. The figures are in the card

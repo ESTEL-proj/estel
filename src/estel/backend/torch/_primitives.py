@@ -163,17 +163,18 @@ class _Switched(NamedTuple):
 
 
 _MPS_SINCE = (2, 15)
-"""The first PyTorch that ESTEL accepts on MPS, the only one measured there (LF102): 2.10 gives
-wrong gradients of complex products, silently (https://github.com/pytorch/pytorch/issues/177734)."""
+"""The first PyTorch that ESTEL accepts on MPS, the only one measured there (LF102): up to 2.10 at
+least, the gradients of complex products are wrong, silently
+(https://github.com/pytorch/pytorch/issues/177734, fixed in March 2026)."""
 
 
 def _check_version_on_mps() -> None:
     if tuple(int(part) for part in torch.__version__.split(".")[:2]) < _MPS_SINCE:
         raise RuntimeError(
             f"ESTEL needs PyTorch {'.'.join(map(str, _MPS_SINCE))} or later on the device 'mps', "
-            f"the GPU of a Mac, and this is PyTorch {torch.__version__}: older ones can give wrong "
-            "gradients there, silently. Either upgrade it, pip install --upgrade torch, or stay on "
-            "the CPU, estel.set_default_device('cpu')."
+            f"the GPU of a Mac, and this is PyTorch {torch.__version__}: ESTEL was not checked "
+            "with older ones there, and some give wrong gradients, silently. Either upgrade it, "
+            "pip install --upgrade torch, or stay on the CPU, estel.set_default_device('cpu')."
         )
 
 
