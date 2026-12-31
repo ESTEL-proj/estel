@@ -1,8 +1,9 @@
 # GPUs
 
 ESTEL runs on NVIDIA GPUs through PyTorch, with the same code and the same results as on the CPU,
-up to rounding. On HEALPix, the results also vary slightly from one run to the next on CUDA,
-where PyTorch's `index_add` does not fix the order of its additions
+up to rounding, and in float32 on [the GPU of a Mac](#the-gpu-of-a-mac). On HEALPix, the results
+also vary slightly from one run to the next on CUDA, where PyTorch's `index_add` does not fix the
+order of its additions
 ([`docs/policy/TOLERANCES.md`](https://github.com/ESTEL-proj/estel/blob/main/docs/policy/TOLERANCES.md)).
 This page says how to choose the device and the precision, what ESTEL does with
 TF32, and what to expect of the performance.
@@ -46,6 +47,42 @@ The reference values of the tests can be checked on a GPU, with their own tolera
 on an NVIDIA A100 with PyTorch; CI has no GPU
 ([`docs/policy/TOLERANCES.md`](https://github.com/ESTEL-proj/estel/blob/main/docs/policy/TOLERANCES.md)).
 The experimental JAX backend was not measured on a GPU.
+
+## The GPU of a Mac
+
+PyTorch reaches the GPU of a Mac with Apple silicon through its device `"mps"`. ESTEL uses it only
+when asked; the default device stays the CPU:
+
+```python
+estel.set_default_device("mps")
+```
+
+- **float32 only.** PyTorch has no float64 on this device. Data built after
+  `set_default_dtype("float64")`, or statistics saved in float64, raise an error that says to go
+  back to float32 or to the CPU.
+- **Two sums lose their double precision.** In float32, ESTEL adds the blocks of 16,384 pixels of
+  the second-layer products, and takes the mean of the maps that end with the low-pass filter, in
+  float64. On this device both are in float32. On the CPU, taking them so does not raise the error
+  of the statistics, which comes from the other float32 operations.
+- **PyTorch only.** The JAX backend does not have this device.
+- **Not in CI.** Its tolerances are calibrated on an Apple M1 Pro. On a Mac, from a checkout,
+  `ESTEL_TEST_MPS=1 pytest tests/backend/test_mps.py` compares the statistics with those of the
+  CPU in float64, and `python -m bench.mps_timings` times both devices in about a minute.
+- **Use PyTorch 2.15 or later.** With an older one, gradients, and so syntheses, can be wrong on
+  this device without any error: this was seen in PyTorch 2.10, and fixed in March 2026. ESTEL is
+  checked with 2.15, and gives one warning with an older one.
+- **What to put on it:** 2D fields from 256² on, HEALPix maps and films. Statistics with the gradient
+  of a loss, on an Apple M1 Pro, one run on 31 December 2026, the CPU's time over the GPU's: 1.1 for
+  a 2D field of 128², 1.9 at 256², 3.4 at 512², 3.9 at 1024²; 4.0 and 5.2 for HEALPix maps of depth 5
+  and 6; 1.8 and 2.4 for films of 64² × 32 and 128² × 32; 1.8 for a synthesis of 100 iterations at
+  256². 1D series gain little: 0.8 at 4,096 pixels, 1.0 to 1.3 at 65,536, 1.4 at 524,288. The
+  figures are in the card
+  [LF102](https://github.com/ESTEL-proj/estel/blob/main/docs/register/LF102.md).
+- **Memory.** PyTorch keeps the memory it frees on this device for later: after the statistics of a
+  film of 128² × 32 with their gradient, whose arrays held 7.2 GiB at the most, it kept 17.7 GiB.
+  `torch.mps.empty_cache()` gives back what no array uses. To bound it, call
+  `torch.mps.set_per_process_memory_fraction(fraction)` first: beyond that fraction of the memory
+  that Metal recommends for the machine, PyTorch raises an out-of-memory error.
 
 ## Performance
 

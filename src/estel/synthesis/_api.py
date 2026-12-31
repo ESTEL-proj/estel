@@ -536,12 +536,13 @@ def synthesize_from_stats(
     shape = _running_shape(running_shape, plan.geometry, plan.spatial_shape)
     # The running fields: the geometry and the static metadata of the statistics (plan.meta),
     # periodic and without mask. On a partial HEALPix sky pbc follows cell_ids, and is False.
+    device = device_of(stats.full_grid("mean"))
     template = _running_data(
         plan.geometry,
         plan.meta,
         (n_batch, plan.n_channels, *shape),
-        getattr(backend.xp, default_dtype()),
-        device_of(stats.full_grid("mean")),
+        backend.asarray(np.zeros(0), default_dtype(), device).dtype,  # refused where missing (MPS)
+        device,
         backend,
     )
     _check_periodic(template, "the data of these statistics")

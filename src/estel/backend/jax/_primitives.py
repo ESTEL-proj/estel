@@ -212,6 +212,18 @@ def ensure_full_precision(device: str, dtype: str) -> None:
     """
 
 
+def sum_dtype(x: jax.Array) -> Any:
+    """The dtype in which the double-precision sums of ``x`` are accumulated
+    (``estel.backend._registry.sum_dtype``): single precision in JAX's 32-bit mode."""
+    is_complex = jnp.issubdtype(x.dtype, jnp.complexfloating)
+    return jnp.result_type(jnp.complex128 if is_complex else jnp.float64)
+
+
+def prefers_real_products(x: jax.Array) -> bool:
+    """Whether long complex products run as real ones (``estel.backend._registry``): never."""
+    return False
+
+
 # ------------------------------------------------------------------ the backend
 
 

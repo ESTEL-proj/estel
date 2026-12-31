@@ -148,7 +148,8 @@ class Backend(Protocol):
             ``TypeError``, since it would drop information silently. On the JAX backend,
             float64, complex128 and int64 need JAX's process-wide 64-bit mode
             (``jax_enable_x64``), which the backend never switches itself; without it they
-            raise ``TypeError``, as does ``random_normal`` in float64.
+            raise ``TypeError``, as does ``random_normal`` in float64. On PyTorch, float64 and
+            complex128 raise ``ValueError`` on MPS, which has neither.
         """
         ...
 
@@ -266,7 +267,8 @@ class Backend(Protocol):
             ``precision=lax.Precision.HIGHEST``, as :meth:`conv_axes`; on PyTorch, the plain
             product, in IEEE float32 on CUDA too: the backend switches TF32 off for its
             convolutions and matrix products when an operator is built for CUDA in float32
-            (``ensure_full_precision`` of the backend module; LF62, question 3). On CPU both are
+            (``ensure_full_precision`` of the backend module; LF62, question 3), and on MPS, the
+            GPU of a Mac, in blocks of 16,384 terms, added (LF102). On CPU both are
             the product of the default precision, bit for bit. The Gram products of the
             second layer (M-S3, M-S4) and the projections of the spectrum (M-PS-2D) use it.
         Gradients:

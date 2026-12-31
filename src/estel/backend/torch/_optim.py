@@ -203,6 +203,18 @@ def lbfgs(
     )
 
 
+def lbfgs_on_cpu(
+    fun: Callable[[torch.Tensor], torch.Tensor], x0: torch.Tensor, **options: Any
+) -> LbfgsResult:
+    """:func:`lbfgs` with its vectors on the CPU, for a ``fun`` that computes on the device of
+    ``x0``: only the point and the gradient cross. torch's L-BFGS reads one number per past step
+    at every iteration, and on MPS each read stops the GPU (LF102). The result is on the device;
+    the state is NumPy's, so that a run resumes on either."""
+    device = x0.device
+    result = lbfgs(lambda x: fun(x.to(device)).cpu(), x0.cpu(), **options)
+    return result._replace(x=result.x.to(device), losses=result.losses.to(device))
+
+
 def _loss(fun: Callable[[torch.Tensor], torch.Tensor], x: torch.Tensor) -> torch.Tensor:
     with torch.no_grad():
         return fun(x).detach().clone()

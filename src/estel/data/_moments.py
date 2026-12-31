@@ -18,6 +18,8 @@ second order (reference, §3.2.3):
   OP-11, OP-36);
 * :func:`gram_sum`: the sums over the pixels of every product of two maps of a set, as one
   matrix product (maths_step2.md M-GRAM): the second-layer sums of a level;
+* :func:`gram_sums_in_real` and :func:`gram_sums_by_pixel`: the same sums of complex maps, from one
+  real product or pixel by pixel, where the backend is faster so (:func:`gram_way`);
 * :func:`remove_mean`: the mean of each map of the data removed, twice (M-COV);
 * :func:`standardize`: STL's ``standardize`` with ``mean_field=False`` (M-MOM).
 
@@ -118,7 +120,9 @@ def cov_sum_valid(x: Any, y: Any, weights: Any, axes: Sequence[int]) -> Any:
 
 
 GRAM_BLOCK = 16384
-"""The number of pixels of a block of :func:`gram_sum` in single precision."""
+"""The number of pixels of a block of :func:`gram_sum` in single precision. It must stay below
+32,767: from there on, a batched product on PyTorch's MPS can give wrong values, silently, on
+Apple's M1 and M2 with macOS 26 (https://github.com/pytorch/pytorch/issues/195163; LF102)."""
 
 
 def gram_sum(a: Any, b: Any = None) -> Any:
@@ -134,7 +138,8 @@ def gram_sum(a: Any, b: Any = None) -> Any:
 
     **Single precision.** One product over all the pixels would accumulate in the precision of
     the data. In single precision the pixels are cut in blocks of :data:`GRAM_BLOCK`, each block
-    is one product, and the products are added in double precision, then cast back. The blocks
+    is one product, and the products are added in double precision, then cast back (on a device
+    that has none, PyTorch's MPS, in single precision: ``_registry.sum_dtype``). The blocks
     are cut with ``unstack``, one operation whose derivative fills the gradient once, where a
     slice per block would fill it once per block. In double precision, and on a backend without
     double precision (JAX in its 32-bit mode), it is one product.
@@ -164,8 +169,93 @@ def gram_sum(a: Any, b: Any = None) -> Any:
 
     of_a = blocks(a)
     of_b = of_a if b is None else blocks(b)
-    parts = [xp.astype(product(x, y), wide) for x, y in zip(of_a, of_b, strict=True)]
+    accumulated = _registry.sum_dtype(a)  # ``wide``, or single precision on MPS
+    parts = [xp.astype(product(x, y), accumulated) for x, y in zip(of_a, of_b, strict=True)]
     return xp.astype(xp.sum(xp.stack(parts, axis=0), axis=0), a.dtype)
+
+
+COMPLEX_PRODUCT_LIMIT = 2048
+"""The number of pixels above which :func:`gram_sums_in_real` is used on PyTorch's MPS: the size
+from which PyTorch takes a slow kernel for a complex ``mm``
+(https://github.com/pytorch/pytorch/issues/198182), and the fastest limit measured (LF102)."""
+PIXEL_TABLE = 4_000_000
+"""The most numbers in the table of :func:`gram_sums_by_pixel`, 32 MB in complex64; its gradient
+builds two such tables."""
+
+
+def gram_way(a: Any, n_others: int) -> Callable[[Any, Any, bool], tuple[Any, Any]] | None:
+    """How the products of the complex maps ``a``, ``(..., P, n)``, with ``n_others`` maps are taken
+    where the backend has a slow complex matrix product (``_registry.prefers_real_products``:
+    PyTorch's MPS): :func:`gram_sums_in_real` above :data:`COMPLEX_PRODUCT_LIMIT` pixels; below,
+    :func:`gram_sums_by_pixel` when the leading axes hold one entry, one map at one orientation of
+    the band, where a product costs 2.5 ms whatever its size on an Apple M1 Pro (LF102), and the
+    table of the products is small. ``None``: by :func:`gram_sum`, as on every other device."""
+    if not _registry.prefers_real_products(a):
+        return None
+    *lead, p, n = (int(size) for size in a.shape)
+    if n > COMPLEX_PRODUCT_LIMIT:
+        return gram_sums_in_real
+    small = p * n_others * n <= PIXEL_TABLE
+    return gram_sums_by_pixel if small and all(size == 1 for size in lead) else None
+
+
+def gram_sums_by_pixel(a: Any, b: Any = None, with_gram: bool = True) -> tuple[Any, Any]:
+    """The results of :func:`gram_sums_in_real` without any matrix product: the maps multiplied
+    pixel by pixel, every pair at once, then summed. For few pixels: the sums are plain ones, in the
+    precision of the data, and the table holds ``P x (P + Q) x n`` numbers."""
+    xp = _registry.backend_object_of(a).xp
+    p = int(a.shape[-2]) if with_gram else 0
+    kept = ([a] if with_gram else []) + ([] if b is None else [b])
+    others = kept[0] if len(kept) == 1 else xp.concat(kept, axis=-2)
+    found = xp.sum(a[..., :, None, :] * xp.conj(others)[..., None, :, :], axis=-1)
+    return None if b is None else found[..., p:], found[..., :p] if with_gram else None
+
+
+def gram_sums_in_real(a: Any, b: Any = None, with_gram: bool = True) -> tuple[Any, Any]:
+    """``(a b^H, a a^H)``, the products of :func:`gram_sum` for complex ``a``, ``(..., P, n)``, and
+    ``b``, ``(..., Q, n)``, from one real product; ``None`` in place of the first without ``b``,
+    and of the second without ``with_gram``.
+
+    The real and the imaginary parts are put side by side along the maps, once, and never
+    along the pixels, whose blocks would double (:data:`GRAM_BLOCK`): with
+    ``r = [Re a, Im a, Re b, Im b]``, both products are sums of four parts of ``[Re a, Im a] r^T``,
+    whose left factor is a part of ``r``, not a copy. Every block of :data:`GRAM_BLOCK` pixels is in
+    one batched product, and the pixels left over in a second; they are added as :func:`gram_sum`
+    adds its blocks (``_registry.sum_dtype``)."""
+    backend = _registry.backend_object_of(a)
+    xp = backend.xp
+    p, n = 2 * int(a.shape[-2]), int(a.shape[-1])
+    parts = [xp.real(a), xp.imag(a)] + ([] if b is None else [xp.real(b), xp.imag(b)])
+    rows = xp.concat(parts, axis=-2)
+    first = 0 if with_gram else p  # the first row of the right factor
+    count = n // GRAM_BLOCK
+    head = count * GRAM_BLOCK
+
+    def product(x: Any) -> Any:
+        return backend.matmul(x[..., :p, :], xp.matrix_transpose(x[..., first:, :]))
+
+    pieces: list[Any] = []
+    accumulated = _registry.sum_dtype(rows)
+    if count:
+        whole = rows if head == n else rows[..., :head]
+        cut = xp.reshape(whole, (*tuple(rows.shape[:-1]), count, GRAM_BLOCK))
+        blocks = xp.astype(product(xp.moveaxis(cut, -2, -3)), accumulated)
+        pieces.append(xp.sum(blocks, axis=-3))
+    if head < n:
+        pieces.append(xp.astype(product(rows[..., head:]), accumulated))
+    total = xp.astype(pieces[0] if len(pieces) == 1 else pieces[0] + pieces[1], rows.dtype)
+    half = p // 2
+
+    def as_complex(start: int, size: int) -> Any:
+        """``a c^H`` for the ``size`` maps c whose parts are the rows ``start`` on."""
+        of_real = total[..., start : start + size]
+        of_imag = total[..., start + size : start + 2 * size]
+        real = of_real[..., :half, :] + of_imag[..., half:, :]
+        imag = of_real[..., half:, :] - of_imag[..., :half, :]
+        return backend.real_pairs_to_complex(xp.stack([real, imag], axis=-1))
+
+    gram = as_complex(0, half) if with_gram else None
+    return None if b is None else as_complex(p - first, int(b.shape[-2])), gram
 
 
 def _identity(x: Any) -> Any:

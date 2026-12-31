@@ -225,14 +225,25 @@ def test_cuda_without_a_gpu_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _registry._device is None
 
 
+def test_mps_is_used_only_when_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The GPU of a Mac has no float64: it is a device to name, never the default (LF102)."""
+    _fake_devices(monkeypatch, estel.get_backend(), "cpu")
+    with pytest.raises(ValueError, match="'mps' is not available"):
+        estel.set_default_device("mps")
+    _fake_devices(monkeypatch, estel.get_backend(), "cpu", "mps")
+    assert _config.default_device() == "cpu"
+    estel.set_default_device("mps")
+    assert _config.default_device() == "mps"
+
+
 def test_a_real_missing_gpu_is_refused() -> None:
     with pytest.raises(ValueError, match="is not available on the"):
         estel.set_default_device("cuda:99")
 
 
-@pytest.mark.parametrize("device", ["gpu", "gpu:0", "CPU", "cuda:", "cuda:x", "mps", "", 0, None])
+@pytest.mark.parametrize("device", ["gpu", "gpu:0", "CPU", "cuda:", "cuda:x", "mps:0", "", 0, None])
 def test_malformed_devices_are_refused(device: Any) -> None:
-    with pytest.raises(ValueError, match="'cpu', 'cuda' or 'cuda:N'"):
+    with pytest.raises(ValueError, match=r"'cpu', 'cuda', 'cuda:N' .* or 'mps'"):
         estel.set_default_device(device)
     assert _registry._device is None
 

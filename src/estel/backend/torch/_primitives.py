@@ -40,6 +40,7 @@ _COMPLEX = (torch.complex64, torch.complex128)
 _INDEX = (torch.int32, torch.int64)
 _TO_COMPLEX = {torch.float32: torch.complex64, torch.float64: torch.complex128}
 _TO_REAL = {torch.complex64: torch.float32, torch.complex128: torch.float64}
+_DOUBLE = (np.dtype("float64"), np.dtype("complex128"))
 _CONV = {1: F.conv1d, 2: F.conv2d, 3: F.conv3d}
 
 
@@ -91,6 +92,19 @@ def _gather_rows(
     return (taken * w).sum(dim=ax + 2)
 
 
+_MPS_BLOCK = 16384
+"""The longest contraction of a matrix product on MPS, the GPU of a Mac (LF102). A longer one adds
+term by term in float32, off by 5e-4 over 1024² terms; and from 32,767 terms on a batched one can
+give wrong values, silently, on Apple's M1 and M2 with macOS 26
+(https://github.com/pytorch/pytorch/issues/195163)."""
+
+
+def _matmul_in_blocks(a: torch.Tensor, b: torch.Tensor, block: int) -> torch.Tensor:
+    """``a @ b``, the contracted axis cut in blocks whose products are added."""
+    pairs = zip(torch.split(a, block, dim=-1), torch.split(b, block, dim=-2), strict=True)
+    return torch.stack([torch.matmul(x, y) for x, y in pairs]).sum(dim=0)
+
+
 def _cat(parts: list[torch.Tensor], ax: int) -> torch.Tensor:
     return torch.cat(parts, dim=ax)
 
@@ -108,11 +122,18 @@ def enable_float64() -> None:
 
 def available_devices() -> tuple[str, ...]:
     """The device names ``estel.set_default_device`` accepts on PyTorch: ``"cpu"``, then
-    ``"cuda:N"`` for each CUDA device."""
+    ``"cuda:N"`` for each CUDA device, then ``"mps"`` on a Mac whose GPU PyTorch can use."""
     count = torch.cuda.device_count() if torch.cuda.is_available() else 0
-    return ("cpu", *(f"cuda:{i}" for i in range(count)))
+    mps = ("mps",) if torch.backends.mps.is_available() else ()
+    return ("cpu", *(f"cuda:{i}" for i in range(count)), *mps)
 
 
+_NO_FLOAT64_ON_MPS = (
+    "an array of dtype {dtype} cannot go on the device 'mps', the GPU of a Mac: PyTorch has no "
+    "double precision there. Either compute in float32, estel.set_default_dtype('float32'), or "
+    "stay on the CPU, estel.set_default_device('cpu'), where float64 works (and where statistics "
+    "saved in float64 load)."
+)
 _TF32_OFF = (
     "ESTEL switched TF32 off on CUDA for this process, for {changes}, so that float32 means IEEE "
     "float32 on CUDA as on CPU: TF32 keeps about 3 significant digits, and moves ESTEL's float32 "
@@ -141,6 +162,32 @@ class _Switched(NamedTuple):
     """The statements that give back the values the user had."""
 
 
+_MPS_SINCE = (2, 15)
+"""The first PyTorch on MPS that gives no warning, the one ESTEL is checked with there (LF102): up
+to 2.10 at least, the gradients of complex products are wrong, silently
+(https://github.com/pytorch/pytorch/issues/177734, fixed in March 2026)."""
+_mps_version_checked = False
+""":func:`_check_version_on_mps` has looked at the version in this process."""
+
+
+def _check_version_on_mps() -> None:
+    """Warn, once per process, when PyTorch is older than ``_MPS_SINCE``."""
+    global _mps_version_checked
+    if _mps_version_checked:
+        return
+    _mps_version_checked = True
+    if tuple(int(part) for part in torch.__version__.split(".")[:2]) < _MPS_SINCE:
+        warnings.warn(
+            "gradients, and so syntheses, can be wrong without any error on the device 'mps', the "
+            f"GPU of a Mac, with this PyTorch, {torch.__version__}: seen in PyTorch 2.10, fixed in "
+            f"March 2026. ESTEL is checked there with {'.'.join(map(str, _MPS_SINCE))}: upgrade "
+            "PyTorch, pip install --upgrade torch, or stay on the CPU, "
+            "estel.set_default_device('cpu').",
+            UserWarning,
+            stacklevel=_stacklevel_outside_estel(),
+        )
+
+
 def ensure_full_precision(device: str, dtype: str) -> None:
     """Switch TF32 off for float32 on CUDA, once per process: float32 is IEEE float32 on CUDA.
 
@@ -151,7 +198,8 @@ def ensure_full_precision(device: str, dtype: str) -> None:
     user's values. The setting is global because autograd runs the backward pass later, after
     ESTEL returns; a hand-written gradient is not allowed in the Python engine. Later calls
     change nothing, so a user who runs those statements after building the first operator gets
-    TF32 back, for every operator. Other devices and float64 never touch the settings, and
+    TF32 back, for every operator. On MPS, a PyTorch older than 2.15 gives one warning.
+    Other devices and float64 never touch the settings, and
     with PyTorch 2.9 or later, oneDNN's settings for the CPU are never touched (before, see
     :func:`_switch_cuda_matmul_off`).
 
@@ -163,6 +211,8 @@ def ensure_full_precision(device: str, dtype: str) -> None:
         The floating dtype of the operator, ``"float32"`` or ``"float64"``.
     """
     global _tf32_checked
+    if torch.device(device).type == "mps":
+        _check_version_on_mps()
     if _tf32_checked or dtype != "float32" or torch.device(device).type != "cuda":
         return
     switched = _switch_tf32_off()
@@ -297,6 +347,21 @@ def _readable(read: Callable[[], Any]) -> Any:
         return None
 
 
+def sum_dtype(x: torch.Tensor) -> torch.dtype:
+    """The dtype in which the double-precision sums of ``x`` are accumulated
+    (``estel.backend._registry.sum_dtype``): that of ``x`` on MPS, which has no float64."""
+    if x.device.type == "mps":
+        return x.dtype
+    return torch.complex128 if x.is_complex() else torch.float64
+
+
+def prefers_real_products(x: torch.Tensor) -> bool:
+    """Whether long complex products run as real ones (``estel.backend._registry``): on MPS, whose
+    complex product, alone, takes 3 to 5 times the time of the same work in real numbers from
+    128² to 1024² pixels (Apple M1 Pro, PyTorch 2.15; LF102)."""
+    return x.device.type == "mps"
+
+
 def _stacklevel_outside_estel() -> int:
     """The ``stacklevel`` of ``warnings.warn`` that names the first caller outside ESTEL, for
     the function that calls this one."""
@@ -326,7 +391,9 @@ class TorchBackend:
     def asarray(self, np_array: Any, dtype: DType, device: Any = None) -> torch.Tensor:
         target = _checks.asarray(np_array, dtype, _DTYPES)
         copy = np.array(np_array, dtype=target, copy=True, order="C")
-        target_device = torch.get_default_device() if device is None else device
+        target_device = torch.get_default_device() if device is None else torch.device(device)
+        if target_device.type == "mps" and target in _DOUBLE:
+            raise ValueError(_NO_FLOAT64_ON_MPS.format(dtype=dtype))
         return torch.from_numpy(copy).to(device=target_device)
 
     def to_numpy(self, x: torch.Tensor) -> Any:
@@ -426,6 +493,8 @@ class TorchBackend:
         b = _floating(b, "b")
         _checks.same_dtype(("a", a), ("b", b))
         _checks.matmul(tuple(a.shape), tuple(b.shape))
+        if a.device.type == "mps" and a.shape[-1] > _MPS_BLOCK:
+            return _matmul_in_blocks(a, b, _MPS_BLOCK)
         return torch.matmul(a, b)
 
     # ------------------------------------------------------------ sparse operations
@@ -563,7 +632,8 @@ class TorchBackend:
         state: LbfgsState | None = None,
     ) -> LbfgsResult:
         x0 = _real(x0, "x0")
-        return _optim.lbfgs(
+        run = _optim.lbfgs_on_cpu if x0.device.type == "mps" else _optim.lbfgs
+        return run(
             _real_scalar(fun),
             x0,
             lr=lr,

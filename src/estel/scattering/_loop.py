@@ -38,12 +38,13 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..backend._protocol import Backend
-from ..backend._registry import backend_object_of
+from ..backend._registry import backend_object_of, sum_dtype
 from ..data._moments import (
     cov_sum_valid,
     crop,
     divide,
     gram_sum,
+    gram_way,
     remove_mean,
     standardize,
     sum_valid,
@@ -207,11 +208,17 @@ def gram_sums(v: Any, band: Any, with_s3: bool, with_s4: bool) -> tuple[Any, Any
     orientation leading, then the rows, those of every arm (its orientations and channels),
     and ``band`` the band map W_{j3} x, ``(Nb, L3, Nc, *spatial)``, both already zero outside
     their windows. Returns the products with the band map, ``(Nb, L3, P, Nc)``, and the Gram
-    matrix, ``(Nb, L3, P, P)``, each ``None`` when not asked. Shared by the
+    matrix, ``(Nb, L3, P, P)``, each ``None`` when not asked; both at once, another way, where the
+    backend is faster so (``data._moments.gram_way``). Shared by the
     loops of single-domain data and of tensor products."""
     xp = backend_object_of(v).xp
     n_batch, n_band = int(v.shape[0]), int(v.shape[1])
     rows = xp.reshape(v, (n_batch, n_band, int(v.shape[2]), -1))
+    n_others = with_s3 * int(band.shape[2]) + with_s4 * int(v.shape[2])
+    way = gram_way(rows, n_others) if n_others else None
+    if way is not None:
+        of_band = (n_batch, n_band, int(band.shape[2]), -1)
+        return way(rows, xp.reshape(band, of_band) if with_s3 else None, with_s4)
     cross = gram = None
     if with_s3:
         cross = gram_sum(rows, xp.reshape(band, (n_batch, n_band, int(band.shape[2]), -1)))
@@ -520,7 +527,7 @@ def centred_first(
     is the window as ``sum_valid`` takes it, and ``denominator`` its number of pixels; the sum
     goes through :func:`_global_sum`. Shared by the two loops."""
     xp = backend.xp
-    wide = xp.astype(x, xp.result_type(xp.float64))
+    wide = xp.astype(x, sum_dtype(x))
     mean = _global_sum(sum_valid(wide, window, axes)) / denominator
     mean = xp.astype(mean, x.dtype)
     return x - xp.reshape(mean, (*tuple(mean.shape), *(1,) * len(axes)))
