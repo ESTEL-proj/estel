@@ -1,0 +1,155 @@
+"""ESTEL on ``"mps"``, the GPU of a Mac, where PyTorch has no float64 (card LF102).
+
+CI has no such GPU. The first tests need none: they check on the CPU, or on PyTorch's fake
+tensors, which carry a device name and no data, that nothing asks for double precision there. The
+last one computes on the GPU. It runs only where PyTorch has MPS and ``ESTEL_TEST_MPS=1`` is
+set, so that ``make check`` on a Mac never uses the GPU unasked::
+
+    ESTEL_TEST_MPS=1 uv run --locked pytest tests/backend/test_mps.py
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from typing import Any
+
+import numpy as np
+import pytest
+import torch
+from torch._subclasses.fake_tensor import FakeTensorMode
+from torch.utils._python_dispatch import TorchDispatchMode
+from torch.utils._pytree import tree_leaves
+
+import estel
+from estel.backend import _registry
+from estel.backend.torch import _primitives
+from estel.data import _moments
+from tests._tolerances import MPS
+
+_DOUBLE = (torch.float64, torch.complex128)
+
+
+@pytest.fixture(autouse=True)
+def _on_torch_in_float32(monkeypatch: pytest.MonkeyPatch) -> None:
+    if estel.get_backend() != "torch":
+        pytest.skip("MPS is a device of the PyTorch backend")
+    monkeypatch.setattr("estel._config._dtype", "float32")
+    monkeypatch.setattr(_registry, "_device", "cpu")
+
+
+class _NoDouble(TorchDispatchMode):
+    """Fails at the first operation that makes an array in double precision, as MPS does."""
+
+    def __torch_dispatch__(
+        self, func: Any, types: Any, args: Any = (), kwargs: dict[str, Any] | None = None
+    ) -> Any:
+        out = func(*args, **(kwargs or {}))
+        made = [t.dtype for t in tree_leaves(out) if isinstance(t, torch.Tensor)]
+        assert not set(made) & set(_DOUBLE), f"{func} gives {made}: MPS has no double precision"
+        return out
+
+
+def _data(name: str) -> tuple[Any, Callable[[], Any]]:
+    """Data of one geometry and what builds its operator."""
+    rng = np.random.default_rng(0)
+    hole = np.zeros((16, 16), dtype=bool)
+    hole[0, 0] = True
+    if name == "2D":
+        data: Any = estel.Data2D(rng.standard_normal((16, 16)), pbc=True)
+    elif name == "2D masked":
+        data = estel.Data2D(rng.standard_normal((16, 16)), hole, pbc=False)
+    elif name == "1D":
+        data = estel.Data1D(rng.standard_normal(64), pbc=True)
+    elif name == "HEALPix":
+        data = estel.DataHealpix(rng.standard_normal(192))
+    else:
+        blocks = [estel.Data2D, estel.Data1D]
+        data = estel.DataTensorProd(rng.standard_normal((8, 8, 8)), blocks, pbc=[True, True])
+        return data, lambda: estel.STOperatorTensorProd(data, J=(1, 1), L=(2, 1))
+    return data, lambda: estel.STOperator(data, J=2)
+
+
+@pytest.mark.parametrize(
+    ("device", "real", "complex_"),
+    [
+        ("mps", torch.float32, torch.complex64),
+        ("cuda:0", torch.float64, torch.complex128),
+        ("cpu", torch.float64, torch.complex128),
+    ],
+)
+def test_sums_are_in_double_precision_but_on_mps(
+    device: str, real: torch.dtype, complex_: torch.dtype
+) -> None:
+    with FakeTensorMode():
+        x = torch.empty(3, dtype=torch.float32, device=device)
+        z = torch.empty(3, dtype=torch.complex64, device=device)
+    assert _registry.sum_dtype(x) == real
+    assert _registry.sum_dtype(z) == complex_
+
+
+@pytest.mark.parametrize("dtype", ["float64", "complex128"])
+def test_double_precision_is_refused_on_mps(dtype: Any) -> None:
+    with pytest.raises(ValueError, match=r"set_default_dtype\('float32'\).*'cpu'"):
+        _registry.current_backend().asarray(np.zeros(3), dtype, "mps")
+
+
+@pytest.mark.parametrize("name", ["2D", "2D masked", "1D", "HEALPix", "2D+1D"])
+def test_no_double_precision_without_float64(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the sums of MPS on the CPU, and the Gram products cut in blocks of 7 pixels, the
+    statistics and their gradient keep their values, and no operation of the forward pass nor of
+    the first and second derivatives makes a float64 array."""
+    data, build = _data(name)
+
+    def run() -> tuple[torch.Tensor, torch.Tensor]:
+        array = data.array.clone().requires_grad_(True)
+        if name == "2D+1D":
+            blocks = [estel.Data2D, estel.Data1D]
+            field: Any = estel.DataTensorProd(array, blocks, pbc=[True, True])
+        else:
+            field = type(data)._from_parts(array, data.mask, data.pbc, "torch", data._meta())
+        vector = build().apply(field).to_vector()
+        (grad,) = torch.autograd.grad((vector**2).sum(), array, create_graph=True)
+        (second,) = torch.autograd.grad((grad**2).sum(), array)
+        assert bool(torch.isfinite(second).all())
+        return vector.detach(), grad.detach()
+
+    expected = run()
+    monkeypatch.setattr(_moments, "GRAM_BLOCK", 7)
+    monkeypatch.setattr(_primitives, "sum_dtype", lambda x: x.dtype)
+    with _NoDouble():
+        got = run()
+    for a, b in zip(got, expected, strict=True):
+        torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-5 * float(b.abs().max()))
+
+
+def test_the_operator_runs_on_arrays_named_mps() -> None:
+    """The forward pass on fake arrays of the device ``mps``: every array of the plan goes there,
+    none in double precision, and no operation mixes it with the CPU."""
+    data, build = _data("2D masked")
+    _registry._device = "mps"
+    with FakeTensorMode(allow_non_fake_inputs=True), _NoDouble():
+        array = torch.zeros(data.array.shape, dtype=torch.float32, device="mps")
+        field = type(data)._from_parts(array, data.mask, data.pbc, "torch", data._meta())
+        vector = build().apply(field).to_vector()
+    assert vector.device.type == "mps"
+
+
+@pytest.mark.skipif(
+    os.environ.get("ESTEL_TEST_MPS") != "1" or not torch.backends.mps.is_available(),
+    reason="computes on the GPU of a Mac: set ESTEL_TEST_MPS=1 on a Mac to run it",
+)
+@pytest.mark.parametrize("name", ["2D", "2D masked", "1D", "HEALPix", "2D+1D"])
+def test_mps_equals_the_cpu_in_float64(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The statistics on the GPU, in float32, against the CPU in float64, within ``[mps.float32]``
+    of ``tests/tolerances.toml`` (starting values, not calibrated)."""
+    monkeypatch.setattr(_moments, "GRAM_BLOCK", 100)
+    _registry._device = "mps"
+    data, build = _data(name)
+    got = build().apply(data).to_vector()
+    assert got.device.type == "mps"
+    _registry._device = "cpu"
+    monkeypatch.setattr("estel._config._dtype", "float64")
+    data, build = _data(name)
+    expected = build().apply(data).to_vector().numpy()
+    np.testing.assert_allclose(got.cpu().numpy(), expected, rtol=MPS[0], atol=MPS[1])

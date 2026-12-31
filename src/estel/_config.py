@@ -65,15 +65,16 @@ def set_default_device(device: str) -> None:
     device).
 
     Until it is called, the default is ``"cuda"`` if the current backend has a CUDA device,
-    ``"cpu"`` otherwise. The device is checked against the current backend now,
-    and again by ``set_backend``; one that does not exist raises ``ValueError`` listing the
-    devices available. ESTEL keeps this default itself and never changes the backend's own
-    (``torch.set_default_device``, JAX's default device).
+    ``"cpu"`` otherwise. ``"mps"``, the GPU of a Mac, is used only when it is set here: PyTorch
+    has no float64 on it, so ESTEL runs there in float32 only. The device is checked against the
+    current backend now, and again by ``set_backend``; one that does not exist raises
+    ``ValueError`` listing the devices available. ESTEL keeps this default itself and never
+    changes the backend's own (``torch.set_default_device``, JAX's default device).
 
     Parameters
     ----------
     device : str
-        ``"cpu"``, ``"cuda"`` or ``"cuda:N"``.
+        ``"cpu"``, ``"cuda"``, ``"cuda:N"`` or ``"mps"`` (PyTorch only).
     """
     _registry.set_device(device)
 

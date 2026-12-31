@@ -38,7 +38,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..backend._protocol import Backend
-from ..backend._registry import backend_object_of
+from ..backend._registry import backend_object_of, sum_dtype
 from ..data._moments import (
     cov_sum_valid,
     crop,
@@ -520,7 +520,7 @@ def centred_first(
     is the window as ``sum_valid`` takes it, and ``denominator`` its number of pixels; the sum
     goes through :func:`_global_sum`. Shared by the two loops."""
     xp = backend.xp
-    wide = xp.astype(x, xp.result_type(xp.float64))
+    wide = xp.astype(x, sum_dtype(x))
     mean = _global_sum(sum_valid(wide, window, axes)) / denominator
     mean = xp.astype(mean, x.dtype)
     return x - xp.reshape(mean, (*tuple(mean.shape), *(1,) * len(axes)))

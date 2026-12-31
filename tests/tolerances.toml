@@ -208,6 +208,17 @@ atol = 0
 rtol = 1e-12
 atol = 1e-12
 
+# ---------------------------------------------------------------- the GPU of a Mac (LF102)
+#
+# [mps.float32]: ESTEL in float32 on PyTorch's MPS, which has no float64, against the CPU in
+# float64 (tests/backend/test_mps.py, run by hand on a Mac: CI has none). The starting values of
+# §5.2 for float32, not calibrated. The reference values are never computed there.
+
+[mps.float32]
+rtol = 1e-4
+atol = 1e-6
+calibrated = false
+
 # ---------------------------------------------------------------- the Rust engine (step 2)
 #
 # Its own row, float64, once the engine exists (reference, §10.4); its runs are bit-identical for a

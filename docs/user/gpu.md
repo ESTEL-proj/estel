@@ -1,7 +1,7 @@
 # GPUs
 
 ESTEL runs on NVIDIA GPUs through PyTorch, with the same code and the same results as on the CPU,
-up to rounding. On HEALPix, the results also vary slightly from one run to the next on CUDA,
+up to rounding, and in float32 on [the GPU of a Mac](#the-gpu-of-a-mac). On HEALPix, the results also vary slightly from one run to the next on CUDA,
 where PyTorch's `index_add` does not fix the order of its additions
 ([`docs/policy/TOLERANCES.md`](https://github.com/ESTEL-proj/estel/blob/main/docs/policy/TOLERANCES.md)).
 This page says how to choose the device and the precision, what ESTEL does with
@@ -46,6 +46,28 @@ The reference values of the tests can be checked on a GPU, with their own tolera
 on an NVIDIA A100 with PyTorch; CI has no GPU
 ([`docs/policy/TOLERANCES.md`](https://github.com/ESTEL-proj/estel/blob/main/docs/policy/TOLERANCES.md)).
 The experimental JAX backend was not measured on a GPU.
+
+## The GPU of a Mac
+
+PyTorch reaches the GPU of a Mac with Apple silicon through its device `"mps"`. ESTEL uses it only
+when asked; the default device stays the CPU:
+
+```python
+estel.set_default_device("mps")
+```
+
+- **float32 only.** PyTorch has no float64 on this device. Data built after
+  `set_default_dtype("float64")`, or statistics saved in float64, raise an error that says to go
+  back to float32 or to the CPU.
+- **Two sums lose their double precision.** In float32, ESTEL adds the blocks of 16,384 pixels of
+  the second-layer products, and takes the mean of the maps that end with the low-pass filter, in
+  float64. On this device both are in float32. On the CPU, taking them so does not raise the error
+  of the statistics, which comes from the other float32 operations.
+- **PyTorch only.** The JAX backend does not have this device.
+- **Not in CI, and its tolerances are not calibrated.** On a Mac, from a checkout,
+  `ESTEL_TEST_MPS=1 pytest tests/backend/test_mps.py` compares the statistics with those of the
+  CPU in float64, and `python -m bench.mps_timings` times both devices in about a minute: run it
+  before moving your work there.
 
 ## Performance
 

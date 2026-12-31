@@ -134,7 +134,8 @@ def gram_sum(a: Any, b: Any = None) -> Any:
 
     **Single precision.** One product over all the pixels would accumulate in the precision of
     the data. In single precision the pixels are cut in blocks of :data:`GRAM_BLOCK`, each block
-    is one product, and the products are added in double precision, then cast back. The blocks
+    is one product, and the products are added in double precision, then cast back (on a device
+    that has none, PyTorch's MPS, in single precision: ``_registry.sum_dtype``). The blocks
     are cut with ``unstack``, one operation whose derivative fills the gradient once, where a
     slice per block would fill it once per block. In double precision, and on a backend without
     double precision (JAX in its 32-bit mode), it is one product.
@@ -164,7 +165,8 @@ def gram_sum(a: Any, b: Any = None) -> Any:
 
     of_a = blocks(a)
     of_b = of_a if b is None else blocks(b)
-    parts = [xp.astype(product(x, y), wide) for x, y in zip(of_a, of_b, strict=True)]
+    accumulated = _registry.sum_dtype(a)  # ``wide``, or single precision on MPS
+    parts = [xp.astype(product(x, y), accumulated) for x, y in zip(of_a, of_b, strict=True)]
     return xp.astype(xp.sum(xp.stack(parts, axis=0), axis=0), a.dtype)
 
 

@@ -36,8 +36,8 @@ BACKENDS = ("torch", "jax")
 
 DEFAULT_BACKEND = "torch"
 
-# Name -> (module, class). A backend module also provides enable_float64(),
-# available_devices() and ensure_full_precision(). Imported only when the backend is selected.
+# Name -> (module, class). A backend module also provides enable_float64(), available_devices(),
+# ensure_full_precision() and sum_dtype(). Imported only when the backend is selected.
 _MODULES = {
     "torch": ("estel.backend.torch._primitives", "TorchBackend"),
     "jax": ("estel.backend.jax._primitives", "JaxBackend"),
@@ -50,7 +50,7 @@ JAX_WARNING = (
     'estel.set_backend("torch") for the stable backend.'
 )
 
-_DEVICE = re.compile(r"cpu|cuda(:\d+)?")
+_DEVICE = re.compile(r"cpu|cuda(:\d+)?|mps")
 
 # How to turn an array of each backend into NumPy, for error messages.
 _TO_NUMPY = {"torch": "x.detach().cpu().numpy()", "jax": "numpy.asarray(x)"}
@@ -212,8 +212,8 @@ def set_device(device: str) -> None:
     caller = f"set_default_device({device!r})"
     if not isinstance(device, str) or not _DEVICE.fullmatch(device):
         raise ValueError(
-            f"{caller}: a device is named 'cpu', 'cuda' or 'cuda:N' (N the index of a CUDA "
-            "device, from 0)."
+            f"{caller}: a device is named 'cpu', 'cuda', 'cuda:N' (N the index of a CUDA "
+            "device, from 0) or 'mps' (the GPU of a Mac)."
         )
     _check_device(_current, _module(_current), device, caller)
     _device = device
@@ -221,7 +221,8 @@ def set_device(device: str) -> None:
 
 def default_device() -> str:
     """The default device: the one set with ``set_default_device``, else, as in STL,
-    ``"cuda"`` if the current backend has a CUDA device and ``"cpu"`` otherwise.
+    ``"cuda"`` if the current backend has a CUDA device and ``"cpu"`` otherwise: never
+    ``"mps"``, which has no float64 and is used only when asked for.
 
     On JAX, the first answer starts JAX's backends, after which float64 can no longer be
     switched on: set the dtype first.
@@ -253,6 +254,16 @@ def ensure_full_precision(name: str, device: str, dtype: str) -> None:
     module.
     """
     _module(name).ensure_full_precision(device, dtype)
+
+
+def sum_dtype(x: Any) -> Any:
+    """The dtype in which L1 and L2 accumulate the sums of the real or complex array ``x`` that
+    the statistics take in double precision: the products of the blocks of a Gram matrix
+    (maths_step2.md M-GRAM) and the mean of a map that ends with a low-pass filter (M-COV,
+    "Numerical stability"). float64 or complex128, as ``x`` is real or complex, where the device
+    of ``x`` has them; single precision where it has not: PyTorch's MPS, the GPU of a Mac,
+    and JAX in its 32-bit mode. See ``sum_dtype`` in each backend module."""
+    return _module(backend_object_of(x).name).sum_dtype(x)
 
 
 def _check_device(name: str, module: ModuleType, device: str, caller: str) -> None:

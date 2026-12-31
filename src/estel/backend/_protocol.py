@@ -148,7 +148,8 @@ class Backend(Protocol):
             ``TypeError``, since it would drop information silently. On the JAX backend,
             float64, complex128 and int64 need JAX's process-wide 64-bit mode
             (``jax_enable_x64``), which the backend never switches itself; without it they
-            raise ``TypeError``, as does ``random_normal`` in float64.
+            raise ``TypeError``, as does ``random_normal`` in float64. On PyTorch, float64 and
+            complex128 raise ``ValueError`` on MPS, which has neither.
         """
         ...
 

@@ -40,6 +40,7 @@ _COMPLEX = (torch.complex64, torch.complex128)
 _INDEX = (torch.int32, torch.int64)
 _TO_COMPLEX = {torch.float32: torch.complex64, torch.float64: torch.complex128}
 _TO_REAL = {torch.complex64: torch.float32, torch.complex128: torch.float64}
+_DOUBLE = (np.dtype("float64"), np.dtype("complex128"))
 _CONV = {1: F.conv1d, 2: F.conv2d, 3: F.conv3d}
 
 
@@ -108,11 +109,18 @@ def enable_float64() -> None:
 
 def available_devices() -> tuple[str, ...]:
     """The device names ``estel.set_default_device`` accepts on PyTorch: ``"cpu"``, then
-    ``"cuda:N"`` for each CUDA device."""
+    ``"cuda:N"`` for each CUDA device, then ``"mps"`` on a Mac whose GPU PyTorch can use."""
     count = torch.cuda.device_count() if torch.cuda.is_available() else 0
-    return ("cpu", *(f"cuda:{i}" for i in range(count)))
+    mps = ("mps",) if torch.backends.mps.is_available() else ()
+    return ("cpu", *(f"cuda:{i}" for i in range(count)), *mps)
 
 
+_NO_FLOAT64_ON_MPS = (
+    "an array of dtype {dtype} cannot go on the device 'mps', the GPU of a Mac: PyTorch has no "
+    "double precision there. Either compute in float32, estel.set_default_dtype('float32'), or "
+    "stay on the CPU, estel.set_default_device('cpu'), where float64 works (and where statistics "
+    "saved in float64 load)."
+)
 _TF32_OFF = (
     "ESTEL switched TF32 off on CUDA for this process, for {changes}, so that float32 means IEEE "
     "float32 on CUDA as on CPU: TF32 keeps about 3 significant digits, and moves ESTEL's float32 "
@@ -297,6 +305,14 @@ def _readable(read: Callable[[], Any]) -> Any:
         return None
 
 
+def sum_dtype(x: torch.Tensor) -> torch.dtype:
+    """The dtype in which the double-precision sums of ``x`` are accumulated
+    (``estel.backend._registry.sum_dtype``): that of ``x`` on MPS, which has no float64."""
+    if x.device.type == "mps":
+        return x.dtype
+    return torch.complex128 if x.is_complex() else torch.float64
+
+
 def _stacklevel_outside_estel() -> int:
     """The ``stacklevel`` of ``warnings.warn`` that names the first caller outside ESTEL, for
     the function that calls this one."""
@@ -326,7 +342,9 @@ class TorchBackend:
     def asarray(self, np_array: Any, dtype: DType, device: Any = None) -> torch.Tensor:
         target = _checks.asarray(np_array, dtype, _DTYPES)
         copy = np.array(np_array, dtype=target, copy=True, order="C")
-        target_device = torch.get_default_device() if device is None else device
+        target_device = torch.get_default_device() if device is None else torch.device(device)
+        if target_device.type == "mps" and target in _DOUBLE:
+            raise ValueError(_NO_FLOAT64_ON_MPS.format(dtype=dtype))
         return torch.from_numpy(copy).to(device=target_device)
 
     def to_numpy(self, x: torch.Tensor) -> Any:

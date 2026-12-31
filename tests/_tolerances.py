@@ -143,6 +143,12 @@ ROUNDING: dict[str, tuple[float, float]] = _PER_DTYPE["rounding"]
 other than the reference values, which keep the starting values of the CPU rows of reference, §5.2
 (``docs/policy/TOLERANCES.md``)."""
 
+MPS: tuple[float, float] = _pair(
+    tomllib.loads(TABLE.read_text()).get("mps", {}).get("float32"), "mps.float32"
+)
+"""``(rtol, atol)`` of ``[mps.float32]``: ESTEL in float32 on the GPU of a Mac against the CPU in
+float64 (``tests/backend/test_mps.py``). Starting values, not calibrated."""
+
 
 def reference_tolerance(dtype: str, device: str, family: str) -> tuple[float, float]:
     """``(rtol, atol)`` of the reference values for ``dtype``, the device class ``device``
