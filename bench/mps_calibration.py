@@ -11,7 +11,7 @@ It computes in float32, twice, every configuration of ``tests/reference/`` compa
 with the data, the operators and the comparison of ``tests/reference/test_reference.py``, against
 the stored values, which it only reads; and the inputs of ``tests/backend/test_mps.py``, the test
 that reads the row, against the CPU in float64. For each family it prints the largest share of the
-row in force, the pair the rule gives and where the share occurs; then the row, and the families
+starting values, the pair the rule gives and where the share occurs; then the row, and the families
 above the starting value (rtol 1e-4, atol 1e-6), which a maintainer decides (rule 4).
 Exit status: 0 when every configuration ran, 1 without MPS, 2 when one failed to run or has NaN at
 other positions.
@@ -29,7 +29,6 @@ from typing import Any
 
 import numpy as np
 import torch
-from tests._tolerances import MPS
 from tests.reference._compare import Tolerance, assert_within
 
 import estel
@@ -48,13 +47,13 @@ Found = dict[tuple[str, str], dict[str, Any]]
 
 def _compare(actual: Any, expected: Any, label: str, family: str, found: Found) -> str | None:
     """Record the errors of one comparison; the message when shapes or NaN positions differ. A
-    value beyond the tolerance in force is recorded, not an error: its share says so."""
+    value beyond the starting tolerance is recorded, not an error: its share says so."""
     before = len(found)
     try:
         assert_within(
             actual,
             expected,
-            Tolerance(*MPS, "mps.float32"),
+            Tolerance(*STARTING, "the starting values"),
             label,
             against="reference",
             then="",
@@ -121,15 +120,15 @@ def _rounded_up(value: float) -> float:
 
 
 def _pair(share: float) -> tuple[float, float]:
-    """The pair the rule gives (rule 2): ten times the share, in units of the pair in force."""
-    rtol = _rounded_up(10 * share * MPS[0]) if share else 0.0
+    """The pair the rule gives (rule 2): ten times the share, in units of the starting values."""
+    rtol = _rounded_up(10 * share * STARTING[0]) if share else 0.0
     return rtol, rtol * STARTING[1] / STARTING[0]
 
 
 def _rows(shares: dict[str, float]) -> None:
     """Print the pair the rule gives for the row, from the families that do not exceed the starting
-    value, and those that do, for a maintainer to decide (rule 4). ``[mps.float32]`` has no
-    sub-table per family (rule 3): the one test that reads it compares flat vectors."""
+    value, and those that do, for a maintainer to decide (rule 4). Those far below the row take no
+    sub-table (rule 3): the one test that reads the row compares flat vectors."""
     above = [f for f, share in shares.items() if _pair(share)[0] > STARTING[0] * (1 + 1e-9)]
     others = {f: share for f, share in shares.items() if f not in above}
     if others:
@@ -157,7 +156,7 @@ def main() -> int:
         f"macOS {platform.mac_ver()[0]}, {platform.machine()}, Python {platform.python_version()}, "
         f"NumPy {np.__version__}, PyTorch {torch.__version__}, device {device}, float32"
     )
-    print(f"in force: [mps.float32] rtol {MPS[0]:g}, atol {MPS[1]:g}")
+    print(f"shares of the starting values: rtol {STARTING[0]:g}, atol {STARTING[1]:g}")
     runs: list[Found] = []
     failed: list[str] = []
     for i in range(RUNS):

@@ -14,7 +14,7 @@ of one run without one for the film of 128 x 128 x 32 and the synthesis, whose s
 The script waits for the GPU after every run.
 
 ``error``: the largest difference between the statistics of the device and those of the CPU in
-float64, as a share of ``[mps.float32]`` of ``tests/tolerances.toml``: the tests ask
+float64, as a share of ``[mps.float32.vector]`` of ``tests/tolerances.toml``: the tests ask
 for less than 1. ``gradient``: the relative difference of the gradients, in norm. ``spectrum``:
 the largest difference of the power spectrum without normalisation, over its largest value; the
 first error does not see it, since a spectrum divided by itself is 1. The film of 128 x 128 x 32
@@ -267,7 +267,7 @@ def main() -> int:
         return 1
     warnings.simplefilter("ignore")
     table = Path(__file__).resolve().parents[1] / "tests" / "tolerances.toml"
-    tolerance = tomllib.loads(table.read_text())["mps"]["float32"]
+    tolerance = tomllib.loads(table.read_text())["mps"]["float32"]["vector"]
     rng = np.random.default_rng(0)
     print(f"PyTorch {torch.__version__}, {torch.get_num_threads()} CPU threads, float32")
     rows = tables[chosen[0]](rng) if chosen else _planes(rng)

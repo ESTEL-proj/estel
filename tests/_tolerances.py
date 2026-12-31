@@ -143,11 +143,23 @@ ROUNDING: dict[str, tuple[float, float]] = _PER_DTYPE["rounding"]
 other than the reference values, which keep the starting values of the CPU rows of reference, §5.2
 (``docs/policy/TOLERANCES.md``)."""
 
-MPS: tuple[float, float] = _pair(
-    tomllib.loads(TABLE.read_text()).get("mps", {}).get("float32"), "mps.float32"
-)
-"""``(rtol, atol)`` of ``[mps.float32]``: ESTEL in float32 on the GPU of a Mac against the CPU in
-float64 (``tests/backend/test_mps.py``). Starting values, not calibrated."""
+def _mps() -> dict[str | None, tuple[float, float]]:
+    """The row ``[mps.float32]`` (key None) and its sub-tables, each of ``FAMILIES``, checked."""
+    row = tomllib.loads(TABLE.read_text()).get("mps", {}).get("float32")
+    found: dict[str | None, tuple[float, float]] = {None: _pair(row, "mps.float32")}
+    for key in set(row) - _ROW_KEYS:
+        if key not in FAMILIES:
+            raise ValueError(
+                f"{TABLE.name}: [mps.float32.{key}] is not a family; use one of {FAMILIES}."
+            )
+        found[key] = _pair(row[key], f"mps.float32.{key}")
+    return found
+
+
+MPS: dict[str | None, tuple[float, float]] = _mps()
+"""``(rtol, atol)`` of ``[mps.float32]`` (key None) and of its families: ESTEL in float32 on the GPU
+of a Mac against the CPU in float64. ``tests/backend/test_mps.py`` compares flat vectors: it reads
+``vector``."""
 
 
 def reference_tolerance(dtype: str, device: str, family: str) -> tuple[float, float]:

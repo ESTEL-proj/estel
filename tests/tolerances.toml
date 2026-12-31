@@ -211,13 +211,26 @@ atol = 1e-12
 # ---------------------------------------------------------------- the GPU of a Mac (LF102)
 #
 # [mps.float32]: ESTEL in float32 on PyTorch's MPS, which has no float64, against the CPU in
-# float64 (tests/backend/test_mps.py, run by hand on a Mac: CI has none). The starting values of
-# §5.2 for float32, not calibrated. The reference values are never computed there.
+# float64 (tests/backend/test_mps.py, run by hand on a Mac: CI has none; it compares flat vectors,
+# so it reads the sub-table `vector`). Calibrated on an Apple M1 Pro with PyTorch (TOLERANCES.md,
+# "Apple M1 Pro (GPU, MPS), 31 December 2026"). The reference values are never computed there.
 
-[mps.float32]
+[mps.float32]  # largest share of the families without a sub-table: S1 and S2
+rtol = 5e-5
+atol = 5e-7
+calibrated = true
+
+[mps.float32.S3]  # the starting value: decision of 31 December 2026 (TOLERANCES.md)
 rtol = 1e-4
 atol = 1e-6
-calibrated = false
+
+[mps.float32.S4]  # the starting value: decision of 31 December 2026 (TOLERANCES.md)
+rtol = 1e-4
+atol = 1e-6
+
+[mps.float32.vector]  # the starting value: decision of 31 December 2026 (TOLERANCES.md)
+rtol = 1e-4
+atol = 1e-6
 
 # ---------------------------------------------------------------- the Rust engine (step 2)
 #

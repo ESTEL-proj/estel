@@ -173,6 +173,29 @@ The maintainer decided on 2 December 2026 to calibrate the GPU rows before 1.0.0
 - CI has no GPU: these rows are read only by a run of the reference tests on a GPU.
 - **JAX on a GPU may need the rule again.** The JAX backend was not measured on a GPU. Its errors on the CPU (above) would use about 1.0 of `[reference.float32.gpu.var]` and 0.9 of `[reference.float32.gpu.standardization]`, against the 0.1 the rule aims at. In float64, the standardised mean of the turbulence maps, which both backends give on the CPU with an error of about 1.5e-14, would use about 4.9 of the GPU row; PyTorch on the GPU gives 1.2e-17, so it depends on the order in which XLA adds on a GPU. The first run of JAX on a GPU applies the rule again to the GPU rows ("Later").
 
+### Apple M1 Pro (GPU, MPS), 31 December 2026
+
+The row `[mps.float32]` (card LF102) is apart from the GPU rows: `tests/backend/test_mps.py`, run by hand on a Mac, compares ESTEL in float32 on PyTorch's MPS, which has no float64, with the CPU in float64. The reference values are never computed there; the calibration reads them.
+
+- Apple M1 Pro, macOS 26.6.2, Python 3.12.16, NumPy 2.5.4, PyTorch 2.15.0, at commit 41d8ed8, run by Pablo Richard: `uv run --locked python -m bench.mps_calibration`, every reference input compared in float32 and the inputs of that test, twice, 755 comparisons each. 61 of them differ between the two runs; the table takes the larger.
+- Measured with the starting values of §5.2: `rtol₀ = 1e-4`, `atol₀ = 1e-6`.
+
+| Family | Largest share | Where | 10 × share → rtol, atol | Set: rtol, atol |
+| --- | --- | --- | --- | --- |
+| S1 | 0.046 | `statistics_ps_2d` `open_masked` `self.S1` (1, 0, 1, 2, 0) | 5e-5, 5e-7 | 5e-5, 5e-7 (row) |
+| S2 | 0.046 | `scattering_2d` `standardized` `raw.S2` (0, 0, 0, 2, 0) | 5e-5, 5e-7 | 5e-5, 5e-7 (row) |
+| S3 | 0.11 | `statistics_ps_2d` `spectrum_options` `self.S3` (0, 0, 0, 3, 3, 0, 0) | 2e-4, 2e-6 | 1e-4, 1e-6 (`S3`) |
+| S4 | 0.16 | `scattering_2d` `masked_open` `raw.S4` (1, 1, 1, 2, 3, 3, 0, 0, 0) | 2e-4, 2e-6 | 1e-4, 1e-6 (`S4`) |
+| vector | 0.11 | `statistics_ps_2d` `spectrum_options` `self.vector` (416,) | 2e-4, 2e-6 | 1e-4, 1e-6 (`vector`) |
+| mean | 0.015 | `scattering_1d` `standardized` `raw.mean` (0, 0) | 2e-5, 2e-7 | 5e-5, 5e-7 (row) |
+| reference | 0.015 | `scattering_2d` `standardized` `reference.sigma` (0, 0, 2, 0) | 2e-5, 2e-7 | 5e-5, 5e-7 (row) |
+| PS | 0.0077 | `spectrum_2d` `open_Jmin1` `spectrum_pbc_mask.PS` (1, 0, 1, 0) | 8e-6, 8e-8 | 5e-5, 5e-7 (row) |
+| var | 0.0018 | `statistics_default_2d` `seeded` `ref.var` (0, 2) | 2e-6, 2e-8 | 5e-5, 5e-7 (row) |
+| standardization | 0.0011 | `scattering_1d` `standardized` `raw.mean_pre_std` (1, 0) | 2e-6, 2e-8 | 5e-5, 5e-7 (row) |
+
+- **Decision of 31 December 2026 (Pablo Richard, maintainer): "keep 1e-4"** for S3, S4 and the flat vectors, for which the rule asks 2e-4, above the starting value (rule 4). They keep it, in sub-tables of their own, with a margin of 6 on the largest share measured, 0.16, where the rule asks for 10; the row is calibrated on the other families.
+- The test compares flat vectors: it reads `vector`, 1e-4. No test reads the other values, so `var` and `standardization`, more than ten times below the row, take no sub-table (rule 3).
+
 ## The synthesis references
 
 The rows `[synthesis.float64.<device>]` (card W2; reference, §5.1, the row "Synthesis") are read by `tests/reference/test_synthesis.py`, which runs each configuration of `tools/synthesis_reference.py` again and compares the loss after each iteration (family `losses`) and the fields after them (family `field`) with the run stored in `tests/reference/synthesis/`, by the rule above, with an absolute `atol`; the settings and the counts of iterations and of evaluations must be equal. **The CPU rows are calibrated** on Apple silicon, where the error is 0, and on CI, by the rule above; they were set on 23 December 2026, and loosened by decision of the maintainer on 30 December 2026 ("The values set"). That of the fields is looser than the starting value of §5.2. The GPU rows hold the CPU values, not measured. This was measured on PyTorch, the only backend with syntheses then; "JAX" below says how JAX, which reads the same rows since, compares.

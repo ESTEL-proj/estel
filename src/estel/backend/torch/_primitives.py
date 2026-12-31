@@ -163,8 +163,8 @@ class _Switched(NamedTuple):
 
 
 _MPS_SINCE = (2, 15)
-"""The first PyTorch on MPS that gives no warning, the one ESTEL is checked with there (LF102): up to
-2.10 at least, the gradients of complex products are wrong, silently
+"""The first PyTorch on MPS that gives no warning, the one ESTEL is checked with there (LF102): up
+to 2.10 at least, the gradients of complex products are wrong, silently
 (https://github.com/pytorch/pytorch/issues/177734, fixed in March 2026)."""
 _mps_version_checked = False
 """:func:`_check_version_on_mps` has looked at the version in this process."""
@@ -179,8 +179,8 @@ def _check_version_on_mps() -> None:
     if tuple(int(part) for part in torch.__version__.split(".")[:2]) < _MPS_SINCE:
         warnings.warn(
             "gradients, and so syntheses, can be wrong without any error on the device 'mps', the "
-            f"GPU of a Mac, with this PyTorch, {torch.__version__}: seen in PyTorch 2.10, corrected "
-            f"in March 2026. ESTEL is checked there with {'.'.join(map(str, _MPS_SINCE))}: upgrade "
+            f"GPU of a Mac, with this PyTorch, {torch.__version__}: seen in PyTorch 2.10, fixed in "
+            f"March 2026. ESTEL is checked there with {'.'.join(map(str, _MPS_SINCE))}: upgrade "
             "PyTorch, pip install --upgrade torch, or stay on the CPU, "
             "estel.set_default_device('cpu').",
             UserWarning,

@@ -304,9 +304,9 @@ def test_the_operator_runs_on_arrays_named_mps(monkeypatch: pytest.MonkeyPatch) 
 )
 @pytest.mark.parametrize("name", ["2D", "2D masked", "1D", "HEALPix", "2D+1D", "2D large"])
 def test_mps_equals_the_cpu_in_float64(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The statistics on the GPU, in float32, against the CPU in float64, within ``[mps.float32]``
-    of ``tests/tolerances.toml`` (starting values, not calibrated): small data in blocks of 100
-    pixels, and a map of 256² in the blocks of the engine."""
+    """The statistics on the GPU, in float32, against the CPU in float64, within
+    ``[mps.float32.vector]`` of ``tests/tolerances.toml``: small data in blocks of 100 pixels,
+    and a map of 256² in the blocks of the engine."""
     if name != "2D large":
         monkeypatch.setattr(_moments, "GRAM_BLOCK", 100)
     _registry._device = "mps"
@@ -317,4 +317,5 @@ def test_mps_equals_the_cpu_in_float64(name: str, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr("estel._config._dtype", "float64")
     data, build = _data(name)
     expected = build().apply(data).to_vector().numpy()
-    np.testing.assert_allclose(got.cpu().numpy(), expected, rtol=MPS[0], atol=MPS[1])
+    rtol, atol = MPS["vector"]
+    np.testing.assert_allclose(got.cpu().numpy(), expected, rtol=rtol, atol=atol)
