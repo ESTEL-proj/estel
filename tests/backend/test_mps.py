@@ -92,6 +92,44 @@ def test_sums_are_in_double_precision_but_on_mps(
     assert _registry.prefers_real_products(z) is (device == "mps")
 
 
+class _Lengths(TorchDispatchMode):  # type: ignore[no-untyped-call]  # unannotated in torch
+    """Records the number of terms that each matrix product adds."""
+
+    def __init__(self) -> None:
+        super().__init__()  # type: ignore[no-untyped-call]
+        self.found: list[int] = []
+
+    def __torch_dispatch__(
+        self, func: Any, types: Any, args: Any = (), kwargs: dict[str, Any] | None = None
+    ) -> Any:
+        if func.name() in ("aten::mm", "aten::bmm"):
+            self.found.append(int(args[0].shape[-1]))
+        return func(*args, **(kwargs or {}))
+
+
+@pytest.mark.parametrize(("device", "lengths"), [("mps", [16384, 16384, 7232]), ("cpu", [40000])])
+def test_long_products_are_cut_in_blocks_on_mps(device: str, lengths: list[int]) -> None:
+    """A product of 16 channels over 40,000 pixels, that of the spectrum of open data (M-PS-2D):
+    PyTorch's issue 195163 gives wrong values from 32,767 terms on."""
+    record = _Lengths()
+    with FakeTensorMode(), record:
+        a = torch.empty((1, 3, 16, 40000), dtype=torch.float32, device=device)
+        out = _registry.current_backend().matmul(a, a.mT)
+    assert record.found == lengths
+    assert out.shape == (1, 3, 16, 16)
+
+
+def test_a_product_in_blocks_is_the_product() -> None:
+    """Values and gradient, with a last block shorter than the others."""
+    rng = np.random.default_rng(3)
+    a = torch.from_numpy(rng.standard_normal((2, 3, 17))).requires_grad_(True)
+    b = torch.from_numpy(rng.standard_normal((2, 17, 4))).requires_grad_(True)
+    found = [_primitives._matmul_in_blocks(a, b, 5), a @ b]
+    slopes = [torch.autograd.grad((y**2).sum(), (a, b)) for y in found]
+    torch.testing.assert_close(found[0], found[1])
+    torch.testing.assert_close(slopes[0], slopes[1])
+
+
 @pytest.mark.parametrize("dtype", ["float64", "complex128"])
 def test_double_precision_is_refused_on_mps(dtype: Any) -> None:
     with pytest.raises(ValueError, match=r"set_default_dtype\('float32'\).*'cpu'"):

@@ -92,6 +92,19 @@ def _gather_rows(
     return (taken * w).sum(dim=ax + 2)
 
 
+_MPS_BLOCK = 16384
+"""The longest contraction of a matrix product on MPS, the GPU of a Mac (LF102). A longer one adds
+term by term in float32, off by 5e-4 over 1024² terms; and from 32,767 terms on a batched one can
+give wrong values, silently, on Apple's M1 and M2 with macOS 26
+(https://github.com/pytorch/pytorch/issues/195163)."""
+
+
+def _matmul_in_blocks(a: torch.Tensor, b: torch.Tensor, block: int) -> torch.Tensor:
+    """``a @ b``, the contracted axis cut in blocks whose products are added."""
+    pairs = zip(torch.split(a, block, dim=-1), torch.split(b, block, dim=-2), strict=True)
+    return torch.stack([torch.matmul(x, y) for x, y in pairs]).sum(dim=0)
+
+
 def _cat(parts: list[torch.Tensor], ax: int) -> torch.Tensor:
     return torch.cat(parts, dim=ax)
 
@@ -451,6 +464,8 @@ class TorchBackend:
         b = _floating(b, "b")
         _checks.same_dtype(("a", a), ("b", b))
         _checks.matmul(tuple(a.shape), tuple(b.shape))
+        if a.device.type == "mps" and a.shape[-1] > _MPS_BLOCK:
+            return _matmul_in_blocks(a, b, _MPS_BLOCK)
         return torch.matmul(a, b)
 
     # ------------------------------------------------------------ sparse operations

@@ -11,8 +11,8 @@ It computes in float32, twice, every configuration of ``tests/reference/`` compa
 with the data, the operators and the comparison of ``tests/reference/test_reference.py``, against
 the stored values, which it only reads; and the inputs of ``tests/backend/test_mps.py``, the test
 that reads the row, against the CPU in float64. For each family it prints the largest share of the
-row in force, the pair the rule gives and where the share occurs; then the row, the families above
-the starting value (rtol 1e-4, atol 1e-6), and those far below the row (rules 3 and 4).
+row in force, the pair the rule gives and where the share occurs; then the row, and the families
+above the starting value (rtol 1e-4, atol 1e-6), which a maintainer decides (rule 4).
 Exit status: 0 when every configuration ran, 1 without MPS, 2 when one failed to run or has NaN at
 other positions.
 """
@@ -127,18 +127,20 @@ def _pair(share: float) -> tuple[float, float]:
 
 
 def _rows(shares: dict[str, float]) -> None:
-    """Print what the rule gives: the families above the starting value, which wait for a
-    maintainer (rule 4); the row, from the others; the families far below it (rule 3)."""
+    """Print the pair the rule gives for the row, from the families that do not exceed the starting
+    value, and those that do, for a maintainer to decide (rule 4). ``[mps.float32]`` has no
+    sub-table per family (rule 3): the one test that reads it compares flat vectors."""
     above = [f for f, share in shares.items() if _pair(share)[0] > STARTING[0] * (1 + 1e-9)]
     others = {f: share for f, share in shares.items() if f not in above}
-    worst = max(others, key=lambda f: others[f])
-    low = [f for f, share in others.items() if share < others[worst] / 10]
-    rtol, atol = _pair(others[worst])
-    print(f"\nthe row, from {worst}: rtol {rtol:.0e}, atol {atol:.0e}")
+    if others:
+        worst = max(others, key=lambda f: others[f])
+        rtol, atol = _pair(others[worst])
+        print(f"\nthe row, from {worst}: rtol {rtol:.0e}, atol {atol:.0e}")
     if above:
-        print(f"above the starting value, for a maintainer to decide (rule 4): {', '.join(above)}")
-    if low:
-        print(f"more than ten times below the row, a sub-table each (rule 3): {', '.join(low)}")
+        print(
+            f"above the starting value: {', '.join(above)}. A maintainer decides whether the row "
+            "takes that value or leaves these families out (rule 4)."
+        )
 
 
 def main() -> int:

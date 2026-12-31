@@ -40,6 +40,7 @@ import numpy as np
 import torch
 
 import estel
+from estel.backend import _registry
 
 SIZES = ((1, 128), (1, 256), (1, 512), (1, 1024), (8, 256))
 """The batch and the side of the 2D fields."""
@@ -233,6 +234,26 @@ def _syntheses_and_sums(rng: np.random.Generator, devices: list[str]) -> None:
         print(f"{f'{n}²':16}" + "  ".join(f"{d} {e:.1e}" for d, e in errors.items()))
 
 
+def _long_products(rng: np.random.Generator, devices: list[str]) -> None:
+    """The product of the spectrum of 16 channels, where PyTorch's issue 195163 can give wrong
+    values on M1 and M2, by ESTEL's ``matmul``, next to an array of large numbers."""
+    print("\nlargest relative error of the product of 16 channels over the pixels")
+    for n in (256, 1024):
+        x = torch.from_numpy(rng.standard_normal((2, 16, n * n)).astype(np.float32))
+        true = x.double() @ x.double().mT
+        scale = true.diagonal(dim1=-2, dim2=-1).sqrt()
+        errors = {}
+        for device in devices:
+            a = x.to(device)
+            beside = torch.full((5_000_000,), 1000.0, device=device)
+            found = _registry.current_backend().matmul(a, a.mT).cpu().double()
+            errors[device] = float(
+                ((found - true).abs() / (scale[..., None] * scale[:, None])).max()
+            )
+            del beside
+        print(f"{f'{n}²':16}" + "  ".join(f"{d} {e:.1e}" for d, e in errors.items()))
+
+
 def main() -> int:
     arguments = sys.argv[1:]
     tables = {"--geometries": _geometries, "--others": _others}
@@ -251,6 +272,8 @@ def main() -> int:
     print(f"PyTorch {torch.__version__}, {torch.get_num_threads()} CPU threads, float32")
     rows = tables[chosen[0]](rng) if chosen else _planes(rng)
     _table(rows, devices, tolerance["rtol"], tolerance["atol"])
+    if chosen == ["--others"]:
+        _long_products(rng, devices)
     if not chosen:
         _syntheses_and_sums(rng, devices)
     return 0
