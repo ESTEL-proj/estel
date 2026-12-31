@@ -12,8 +12,9 @@ the GPU after every run.
 
 ``error``: the largest difference between the statistics of the device and those of the CPU in
 float64, as a share of ``[mps.float32]`` of ``tests/tolerances.toml``: the tests ask
-for less than 1. ``gradient``: the relative difference of the gradients, in norm. Nothing is
-written; no reference value comes from here.
+for less than 1. ``gradient``: the relative difference of the gradients, in norm. The last lines
+say how each device adds one long float32 sum, as the means over the pixels of ESTEL are taken.
+Nothing is written; no reference value comes from here.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ import estel
 SIZES = ((1, 128), (1, 256), (1, 512), (1, 1024), (8, 256))
 """The batch and the side of the fields."""
 SYNTHESES = (128, 256)
+SUMS = (1024, 2048, 4096)
 ITERATIONS = 10
 RUNS = 3
 
@@ -124,6 +126,12 @@ def main() -> int:
         for device in devices:
             seconds, loss = _synthesis(field, device)
             print(f"{f'{n}²':14}{device:8}{seconds:14.3f} s   {loss:.6g}", flush=True)
+    print("\nrelative error of one float32 sum of squares over the pixels")
+    for n in SUMS:
+        x = torch.from_numpy(rng.standard_normal((n, n)).astype(np.float32))
+        true = float((x * x).double().sum())
+        errors = {d: abs(float((x * x).to(d).sum()) - true) / true for d in devices}
+        print(f"{f'{n}²':14}" + "  ".join(f"{d} {e:.1e}" for d, e in errors.items()))
     return 0
 
 

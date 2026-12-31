@@ -262,8 +262,10 @@ def sum_dtype(x: Any) -> Any:
     (maths_step2.md M-GRAM) and the mean of a map that ends with a low-pass filter (M-COV,
     "Numerical stability"). float64 or complex128, as ``x`` is real or complex, where the device
     of ``x`` has them; single precision where it has not: PyTorch's MPS, the GPU of a Mac,
-    and JAX in its 32-bit mode. See ``sum_dtype`` in each backend module."""
-    return _module(backend_object_of(x).name).sum_dtype(x)
+    and JAX in its 32-bit mode. See ``sum_dtype`` in each backend module. Called inside the
+    computation, so it imports nothing: ``torch.compile`` stops at an import."""
+    module_name, _ = _MODULES[backend_object_of(x).name]
+    return sys.modules[module_name].sum_dtype(x)
 
 
 def _check_device(name: str, module: ModuleType, device: str, caller: str) -> None:

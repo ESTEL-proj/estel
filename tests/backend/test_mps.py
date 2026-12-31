@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -25,7 +26,7 @@ import estel
 from estel.backend import _registry
 from estel.backend.torch import _primitives
 from estel.data import _moments
-from tests._tolerances import MPS
+from tests._tolerances import MPS, ROUNDING
 
 _DOUBLE = (torch.float64, torch.complex128)
 
@@ -38,7 +39,7 @@ def _on_torch_in_float32(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_registry, "_device", "cpu")
 
 
-class _NoDouble(TorchDispatchMode):
+class _NoDouble(TorchDispatchMode):  # type: ignore[no-untyped-call]  # unannotated in torch
     """Fails at the first operation that makes an array in double precision, as MPS does."""
 
     def __torch_dispatch__(
@@ -94,14 +95,25 @@ def test_double_precision_is_refused_on_mps(dtype: Any) -> None:
         _registry.current_backend().asarray(np.zeros(3), dtype, "mps")
 
 
+def _sums_of_mps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sums of MPS on the CPU, the Gram products cut in blocks of 7 pixels."""
+    monkeypatch.setattr(_moments, "GRAM_BLOCK", 7)
+    monkeypatch.setattr(_primitives, "sum_dtype", lambda x: x.dtype)
+
+
+@pytest.mark.parametrize(
+    "order", [1, pytest.param(2, marks=pytest.mark.slow)], ids=["gradient", "second-order"]
+)
 @pytest.mark.parametrize("name", ["2D", "2D masked", "1D", "HEALPix", "2D+1D"])
-def test_no_double_precision_without_float64(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """With the sums of MPS on the CPU, and the Gram products cut in blocks of 7 pixels, the
-    statistics and their gradient keep their values, and no operation of the forward pass nor of
-    the first and second derivatives makes a float64 array."""
+def test_no_double_precision_without_float64(
+    name: str, order: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the sums of MPS, the statistics and their gradient keep their values, within
+    ``[rounding.float32]``, and no operation of the forward pass nor of the derivatives makes a
+    float64 array. Slow: the second derivatives, which belong to the full tier."""
     data, build = _data(name)
 
-    def run() -> tuple[torch.Tensor, torch.Tensor]:
+    def run() -> tuple[torch.Tensor, ...]:
         array = data.array.clone().requires_grad_(True)
         if name == "2D+1D":
             blocks = [estel.Data2D, estel.Data1D]
@@ -110,17 +122,37 @@ def test_no_double_precision_without_float64(name: str, monkeypatch: pytest.Monk
             field = type(data)._from_parts(array, data.mask, data.pbc, "torch", data._meta())
         vector = build().apply(field).to_vector()
         (grad,) = torch.autograd.grad((vector**2).sum(), array, create_graph=True)
+        if order == 1:
+            return vector.detach(), grad.detach()
         (second,) = torch.autograd.grad((grad**2).sum(), array)
-        assert bool(torch.isfinite(second).all())
-        return vector.detach(), grad.detach()
+        return (second,)
 
     expected = run()
-    monkeypatch.setattr(_moments, "GRAM_BLOCK", 7)
-    monkeypatch.setattr(_primitives, "sum_dtype", lambda x: x.dtype)
-    with _NoDouble():
+    _sums_of_mps(monkeypatch)
+    with _NoDouble():  # type: ignore[no-untyped-call]
         got = run()
+    rtol, atol = ROUNDING["float32"]
     for a, b in zip(got, expected, strict=True):
-        torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-5 * float(b.abs().max()))
+        torch.testing.assert_close(a, b, rtol=rtol, atol=atol * float(b.abs().max()))
+
+
+@pytest.mark.slow
+def test_no_double_precision_in_a_synthesis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the sums of MPS, no operation of a synthesis, of its resumption from a checkpoint, nor
+    of the saving and loading of statistics makes a float64 array. Slow: two syntheses."""
+    data, build = _data("2D")
+    _sums_of_mps(monkeypatch)
+    options: dict[str, Any] = {"max_iter": 4, "st_kwargs": {"J": 2}}
+    with _NoDouble():  # type: ignore[no-untyped-call]
+        run = estel.synthesize_from_maps(
+            data, checkpoint_every=2, checkpoint_dir=tmp_path / "run", **options
+        )
+        resumed = estel.synthesize_from_maps(data, resume_from=run.checkpoints[0], **options)
+        build().apply(data).save(tmp_path / "statistics.npz")
+        estel.STStatistics.load(tmp_path / "statistics.npz")
+    np.testing.assert_array_equal(np.asarray(resumed.field), np.asarray(run.field))
 
 
 def test_the_operator_runs_on_arrays_named_mps() -> None:
@@ -128,7 +160,7 @@ def test_the_operator_runs_on_arrays_named_mps() -> None:
     none in double precision, and no operation mixes it with the CPU."""
     data, build = _data("2D masked")
     _registry._device = "mps"
-    with FakeTensorMode(allow_non_fake_inputs=True), _NoDouble():
+    with FakeTensorMode(allow_non_fake_inputs=True), _NoDouble():  # type: ignore[no-untyped-call]
         array = torch.zeros(data.array.shape, dtype=torch.float32, device="mps")
         field = type(data)._from_parts(array, data.mask, data.pbc, "torch", data._meta())
         vector = build().apply(field).to_vector()

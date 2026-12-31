@@ -1,8 +1,9 @@
 # GPUs
 
 ESTEL runs on NVIDIA GPUs through PyTorch, with the same code and the same results as on the CPU,
-up to rounding, and in float32 on [the GPU of a Mac](#the-gpu-of-a-mac). On HEALPix, the results also vary slightly from one run to the next on CUDA,
-where PyTorch's `index_add` does not fix the order of its additions
+up to rounding, and in float32 on [the GPU of a Mac](#the-gpu-of-a-mac). On HEALPix, the results
+also vary slightly from one run to the next on CUDA, where PyTorch's `index_add` does not fix the
+order of its additions
 ([`docs/policy/TOLERANCES.md`](https://github.com/ESTEL-proj/estel/blob/main/docs/policy/TOLERANCES.md)).
 This page says how to choose the device and the precision, what ESTEL does with
 TF32, and what to expect of the performance.
