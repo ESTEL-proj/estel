@@ -128,9 +128,9 @@ def main() -> int:
             print(f"{f'{n}²':14}{device:8}{seconds:14.3f} s   {loss:.6g}", flush=True)
     print("\nrelative error of one float32 sum of squares over the pixels")
     for n in SUMS:
-        x = torch.from_numpy(rng.standard_normal((n, n)).astype(np.float32))
+        x = torch.from_numpy(rng.standard_normal((1, 1, n, n)).astype(np.float32))
         true = float((x * x).double().sum())
-        errors = {d: abs(float((x * x).to(d).sum()) - true) / true for d in devices}
+        errors = {d: abs(float((x * x).to(d).sum(dim=(2, 3))) - true) / true for d in devices}
         print(f"{f'{n}²':14}" + "  ".join(f"{d} {e:.1e}" for d, e in errors.items()))
     return 0
 
