@@ -118,7 +118,9 @@ def cov_sum_valid(x: Any, y: Any, weights: Any, axes: Sequence[int]) -> Any:
 
 
 GRAM_BLOCK = 16384
-"""The number of pixels of a block of :func:`gram_sum` in single precision."""
+"""The number of pixels of a block of :func:`gram_sum` in single precision. It must stay below
+32,767: from there on, a batched product on PyTorch's MPS can give wrong values, silently, on
+Apple's M1 and M2 with macOS 26 (https://github.com/pytorch/pytorch/issues/195163; LF102)."""
 
 
 def gram_sum(a: Any, b: Any = None) -> Any:

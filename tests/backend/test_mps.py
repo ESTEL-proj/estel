@@ -95,6 +95,20 @@ def test_double_precision_is_refused_on_mps(dtype: Any) -> None:
         _registry.current_backend().asarray(np.zeros(3), dtype, "mps")
 
 
+def test_a_synthesis_in_float64_from_statistics_on_mps_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Float32 statistics on the device, then ``set_default_dtype("float64")``: ESTEL's message,
+    not PyTorch's. Only the name of the device of the statistics is replaced: they stay on the
+    CPU."""
+    data, build = _data("2D")
+    stats = build().apply(data)
+    monkeypatch.setattr("estel._config._dtype", "float64")
+    monkeypatch.setattr("estel.synthesis._api.device_of", lambda _: "mps")
+    with pytest.raises(ValueError, match=r"set_default_dtype\('float32'\)"):
+        estel.synthesize_from_stats(stats, n_batch=1, max_iter=1)
+
+
 def _sums_of_mps(monkeypatch: pytest.MonkeyPatch) -> None:
     """The sums of MPS on the CPU, the Gram products cut in blocks of 7 pixels."""
     monkeypatch.setattr(_moments, "GRAM_BLOCK", 7)
