@@ -219,6 +219,11 @@ def sum_dtype(x: jax.Array) -> Any:
     return jnp.result_type(jnp.complex128 if is_complex else jnp.float64)
 
 
+def prefers_real_products(x: jax.Array) -> bool:
+    """Whether long complex products run as real ones (``estel.backend._registry``): never."""
+    return False
+
+
 # ------------------------------------------------------------------ the backend
 
 

@@ -37,7 +37,8 @@ BACKENDS = ("torch", "jax")
 DEFAULT_BACKEND = "torch"
 
 # Name -> (module, class). A backend module also provides enable_float64(), available_devices(),
-# ensure_full_precision() and sum_dtype(). Imported only when the backend is selected.
+# ensure_full_precision(), sum_dtype() and prefers_real_products(). Imported only when the backend
+# is selected.
 _MODULES = {
     "torch": ("estel.backend.torch._primitives", "TorchBackend"),
     "jax": ("estel.backend.jax._primitives", "JaxBackend"),
@@ -266,6 +267,16 @@ def sum_dtype(x: Any) -> Any:
     computation, so it imports nothing: ``torch.compile`` stops at an import."""
     module_name, _ = _MODULES[backend_object_of(x).name]
     return sys.modules[module_name].sum_dtype(x)
+
+
+def prefers_real_products(x: Any) -> bool:
+    """Whether, on the device of the complex array ``x``, a long complex matrix product is taken as
+    one real product of twice as many rows and columns (``data._moments.gram_sums_in_real``,
+    LF102). The values are the same to rounding: only the speed differs. ``True`` on PyTorch's MPS
+    alone, whose complex product is slow. Called inside the computation, as :func:`sum_dtype`."""
+    module_name, _ = _MODULES[backend_object_of(x).name]
+    preferred: bool = sys.modules[module_name].prefers_real_products(x)
+    return preferred
 
 
 def _check_device(name: str, module: ModuleType, device: str, caller: str) -> None:

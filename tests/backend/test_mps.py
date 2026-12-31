@@ -58,6 +58,8 @@ def _data(name: str) -> tuple[Any, Callable[[], Any]]:
     hole[0, 0] = True
     if name == "2D":
         data: Any = estel.Data2D(rng.standard_normal((16, 16)), pbc=True)
+    elif name == "2D large":
+        data = estel.Data2D(rng.standard_normal((256, 256)), pbc=False)
     elif name == "2D masked":
         data = estel.Data2D(rng.standard_normal((16, 16)), hole, pbc=False)
     elif name == "1D":
@@ -87,6 +89,7 @@ def test_sums_are_in_double_precision_but_on_mps(
         z = torch.empty(3, dtype=torch.complex64, device=device)
     assert _registry.sum_dtype(x) == real
     assert _registry.sum_dtype(z) == complex_
+    assert _registry.prefers_real_products(z) is (device == "mps")
 
 
 @pytest.mark.parametrize("dtype", ["float64", "complex128"])
@@ -110,9 +113,10 @@ def test_a_synthesis_in_float64_from_statistics_on_mps_is_refused(
 
 
 def _sums_of_mps(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The sums of MPS on the CPU, the Gram products cut in blocks of 7 pixels."""
+    """The sums and the products of MPS on the CPU, the pixels cut in blocks of 7."""
     monkeypatch.setattr(_moments, "GRAM_BLOCK", 7)
     monkeypatch.setattr(_primitives, "sum_dtype", lambda x: x.dtype)
+    monkeypatch.setattr(_primitives, "prefers_real_products", lambda x: True)
 
 
 @pytest.mark.parametrize(
@@ -169,9 +173,10 @@ def test_no_double_precision_in_a_synthesis(
     np.testing.assert_array_equal(np.asarray(resumed.field), np.asarray(run.field))
 
 
-def test_the_operator_runs_on_arrays_named_mps() -> None:
-    """The forward pass on fake arrays of the device ``mps``: every array of the plan goes there,
-    none in double precision, and no operation mixes it with the CPU."""
+def test_the_operator_runs_on_arrays_named_mps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The forward pass on fake arrays of the device ``mps``, with its products: every array of the
+    plan goes there, none in double precision, and no operation mixes it with the CPU."""
+    monkeypatch.setattr(_moments, "GRAM_BLOCK", 7)
     data, build = _data("2D masked")
     _registry._device = "mps"
     with FakeTensorMode(allow_non_fake_inputs=True), _NoDouble():  # type: ignore[no-untyped-call]
@@ -185,11 +190,13 @@ def test_the_operator_runs_on_arrays_named_mps() -> None:
     os.environ.get("ESTEL_TEST_MPS") != "1" or not torch.backends.mps.is_available(),
     reason="computes on the GPU of a Mac: set ESTEL_TEST_MPS=1 on a Mac to run it",
 )
-@pytest.mark.parametrize("name", ["2D", "2D masked", "1D", "HEALPix", "2D+1D"])
+@pytest.mark.parametrize("name", ["2D", "2D masked", "1D", "HEALPix", "2D+1D", "2D large"])
 def test_mps_equals_the_cpu_in_float64(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """The statistics on the GPU, in float32, against the CPU in float64, within ``[mps.float32]``
-    of ``tests/tolerances.toml`` (starting values, not calibrated)."""
-    monkeypatch.setattr(_moments, "GRAM_BLOCK", 100)
+    of ``tests/tolerances.toml`` (starting values, not calibrated): small data in blocks of 100
+    pixels, and a map of 256² in the blocks of the engine."""
+    if name != "2D large":
+        monkeypatch.setattr(_moments, "GRAM_BLOCK", 100)
     _registry._device = "mps"
     data, build = _data(name)
     got = build().apply(data).to_vector()

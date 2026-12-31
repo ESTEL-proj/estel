@@ -18,6 +18,8 @@ second order (reference, §3.2.3):
   OP-11, OP-36);
 * :func:`gram_sum`: the sums over the pixels of every product of two maps of a set, as one
   matrix product (maths_step2.md M-GRAM): the second-layer sums of a level;
+* :func:`gram_sums_in_real`: the same sums of complex maps from one real product, where the
+  backend is faster so (:func:`in_real_products`);
 * :func:`remove_mean`: the mean of each map of the data removed, twice (M-COV);
 * :func:`standardize`: STL's ``standardize`` with ``mean_field=False`` (M-MOM).
 
@@ -170,6 +172,60 @@ def gram_sum(a: Any, b: Any = None) -> Any:
     accumulated = _registry.sum_dtype(a)  # ``wide``, or single precision on MPS
     parts = [xp.astype(product(x, y), accumulated) for x, y in zip(of_a, of_b, strict=True)]
     return xp.astype(xp.sum(xp.stack(parts, axis=0), axis=0), a.dtype)
+
+
+def in_real_products(a: Any) -> bool:
+    """Whether the Gram products of the complex maps ``a``, ``(..., P, n)``, are taken by
+    :func:`gram_sums_in_real`: above one block of pixels, where the backend is faster so
+    (``_registry.prefers_real_products``: PyTorch's MPS)."""
+    return int(a.shape[-1]) > GRAM_BLOCK and _registry.prefers_real_products(a)
+
+
+def gram_sums_in_real(a: Any, b: Any = None, with_gram: bool = True) -> tuple[Any, Any]:
+    """``(a b^H, a a^H)``, the products of :func:`gram_sum` for complex ``a``, ``(..., P, n)``, and
+    ``b``, ``(..., Q, n)``, from one real product; ``None`` in place of the first without ``b``,
+    and of the second without ``with_gram``.
+
+    The real and the imaginary parts are put side by side along the maps, once, and never
+    along the pixels, whose blocks would double (:data:`GRAM_BLOCK`): with
+    ``r = [Re a, Im a, Re b, Im b]``, both products are sums of four parts of ``[Re a, Im a] r^T``,
+    whose left factor is a part of ``r``, not a copy. Every block of :data:`GRAM_BLOCK` pixels is in
+    one batched product, and the pixels left over in a second; they are added as :func:`gram_sum`
+    adds its blocks (``_registry.sum_dtype``)."""
+    backend = _registry.backend_object_of(a)
+    xp = backend.xp
+    p, n = 2 * int(a.shape[-2]), int(a.shape[-1])
+    parts = [xp.real(a), xp.imag(a)] + ([] if b is None else [xp.real(b), xp.imag(b)])
+    rows = xp.concat(parts, axis=-2)
+    first = 0 if with_gram else p  # the first row of the right factor
+    count = n // GRAM_BLOCK
+    head = count * GRAM_BLOCK
+
+    def product(x: Any) -> Any:
+        return backend.matmul(x[..., :p, :], xp.matrix_transpose(x[..., first:, :]))
+
+    pieces: list[Any] = []
+    accumulated = _registry.sum_dtype(rows)
+    if count:
+        whole = rows if head == n else rows[..., :head]
+        cut = xp.reshape(whole, (*tuple(rows.shape[:-1]), count, GRAM_BLOCK))
+        blocks = xp.astype(product(xp.moveaxis(cut, -2, -3)), accumulated)
+        pieces.append(xp.sum(blocks, axis=-3))
+    if head < n:
+        pieces.append(xp.astype(product(rows[..., head:]), accumulated))
+    total = xp.astype(pieces[0] if len(pieces) == 1 else pieces[0] + pieces[1], rows.dtype)
+    half = p // 2
+
+    def as_complex(start: int, size: int) -> Any:
+        """``a c^H`` for the ``size`` maps c whose parts are the rows ``start`` on."""
+        of_real = total[..., start : start + size]
+        of_imag = total[..., start + size : start + 2 * size]
+        real = of_real[..., :half, :] + of_imag[..., half:, :]
+        imag = of_real[..., half:, :] - of_imag[..., :half, :]
+        return backend.real_pairs_to_complex(xp.stack([real, imag], axis=-1))
+
+    gram = as_complex(0, half) if with_gram else None
+    return None if b is None else as_complex(p - first, int(b.shape[-2])), gram
 
 
 def _identity(x: Any) -> Any:

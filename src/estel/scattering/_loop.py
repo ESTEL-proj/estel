@@ -44,6 +44,8 @@ from ..data._moments import (
     crop,
     divide,
     gram_sum,
+    gram_sums_in_real,
+    in_real_products,
     remove_mean,
     standardize,
     sum_valid,
@@ -207,11 +209,15 @@ def gram_sums(v: Any, band: Any, with_s3: bool, with_s4: bool) -> tuple[Any, Any
     orientation leading, then the rows, those of every arm (its orientations and channels),
     and ``band`` the band map W_{j3} x, ``(Nb, L3, Nc, *spatial)``, both already zero outside
     their windows. Returns the products with the band map, ``(Nb, L3, P, Nc)``, and the Gram
-    matrix, ``(Nb, L3, P, P)``, each ``None`` when not asked. Shared by the
+    matrix, ``(Nb, L3, P, P)``, each ``None`` when not asked; one real product gives both where
+    the backend is faster so (``gram_sums_in_real``). Shared by the
     loops of single-domain data and of tensor products."""
     xp = backend_object_of(v).xp
     n_batch, n_band = int(v.shape[0]), int(v.shape[1])
     rows = xp.reshape(v, (n_batch, n_band, int(v.shape[2]), -1))
+    if (with_s3 or with_s4) and in_real_products(rows):
+        of_band = (n_batch, n_band, int(band.shape[2]), -1)
+        return gram_sums_in_real(rows, xp.reshape(band, of_band) if with_s3 else None, with_s4)
     cross = gram = None
     if with_s3:
         cross = gram_sum(rows, xp.reshape(band, (n_batch, n_band, int(band.shape[2]), -1)))

@@ -39,7 +39,7 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 RUNS = 2
 STARTING = (1e-4, 1e-6)
 """The starting values of float32 (reference, §5.2), which the rule does not exceed by itself."""
-INPUTS = ("2D", "2D masked", "1D", "HEALPix", "2D+1D")
+INPUTS = ("2D", "2D masked", "1D", "HEALPix", "2D+1D", "2D large")
 """The data of ``tests/backend/test_mps.py``."""
 
 Found = dict[tuple[str, str], dict[str, Any]]

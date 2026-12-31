@@ -313,6 +313,13 @@ def sum_dtype(x: torch.Tensor) -> torch.dtype:
     return torch.complex128 if x.is_complex() else torch.float64
 
 
+def prefers_real_products(x: torch.Tensor) -> bool:
+    """Whether long complex products run as real ones (``estel.backend._registry``): on MPS, whose
+    complex product, alone, takes 3 to 5 times the time of the same work in real numbers from
+    128² to 1024² pixels (Apple M1 Pro, PyTorch 2.15; LF102)."""
+    return x.device.type == "mps"
+
+
 def _stacklevel_outside_estel() -> int:
     """The ``stacklevel`` of ``warnings.warn`` that names the first caller outside ESTEL, for
     the function that calls this one."""
