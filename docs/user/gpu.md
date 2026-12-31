@@ -72,7 +72,8 @@ estel.set_default_device("mps")
   run on 31 December 2026: the same time on both devices for a periodic 2D field of 128², and 1.8 to
   2.1 times less on the GPU from 256² to 1024²; 5 times less for a HEALPix map of depth 5; 2.0 and
   2.3 times less for films of 64² × 32 and 128² × 32, the larger one timed once, with 10.6 GiB of
-  memory. These times predate the faster products of large maps (LF102). A 2D
+  memory. These times predate two changes of the products there, the faster ones of large maps and the
+  blocks of the power spectrum (LF102). A 2D
   synthesis was slower on the GPU at 128² and 1.5 times faster at 256². **Leave 1D series on the
   CPU:** one of 65,536 pixels, the only size measured, took 4.3 times longer on the GPU. The
   figures are in the card
