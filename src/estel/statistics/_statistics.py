@@ -46,7 +46,7 @@ from ..scattering._plan import (
 from ..wavelets._checks import _is_int
 from . import _layout as compact
 from ._arrays import constant, device_of, dtype_name
-from ._grid import REAL_PART_ONLY, FamilyGrid
+from ._grid import CONJUGATED, NEGATED, OTHER_ORDER, FamilyGrid
 from ._layout import Chunked, Copy, FamilyChunks, Layout, Pack, Take, Unpack
 from ._normalization import (
     NORMS,
@@ -57,7 +57,8 @@ from ._normalization import (
     as_constant,
     normalize,
 )
-from ._reductions import ORIENTATION_AXES, SCALE_AXES
+from ._reduced_set import Reduction
+from ._reductions import ORIENTATION_AXES, SCALE_AXES, SCALES
 from ._reductions import angular_fourier as reduce_angular_fourier
 from ._reductions import iso as reduce_iso
 from ._reductions import scale_cosine as reduce_scale_cosine
@@ -199,7 +200,9 @@ class STStatistics:
         The view is built on demand from the compact storage, which is the canonical set
         (M-CANON): the view rebuilds the coefficients it leaves out, each from the coefficient it
         equals or is the conjugate of, and the terms whose last filter is the low-pass filter have
-        an imaginary part 0.
+        an imaginary part 0. So is the view of reduced statistics: after ``iso`` on 2D and
+        HEALPix data every imaginary part is 0, and a coefficient that is 0 whatever the data, or
+        whose real part is, holds that 0 (M-RED-CONJUGATION).
 
         On the statistics of a tensor product, each scale and orientation axis is one axis per
         block (maths.md M-S-TENSORPROD), and a view over 2 GiB, batch included, is refused: read the
@@ -334,7 +337,8 @@ class STStatistics:
                 + "; ".join(f"{g.name} has {', '.join(named(g))}" for g in chosen)
                 + "."
             )
-        specs = [_select_family(self._layout, g.name, index) for g in kept]
+        reduced = self._reductions != _NO_REDUCTION
+        specs = [_select_family(self._layout, g.name, index, reduced) for g in kept]
         transform = compact.make_map(self._layout, specs)
         return self._replace(*_mapped(self._backend_object(), self._buffer, transform))
 
@@ -357,9 +361,11 @@ class STStatistics:
         ``select``, the vector holds the coefficients that the selection stores: the canonical
         ones, with those it had to rebuild (see ``select``).
 
-        After a reduction, the vector is that of M-FLAT: every coefficient, complex ones as their
-        real and imaginary parts, except S1, S2 and PS, of which only the real part is kept
-        (OP-37), and mean and var, one real value each.
+        After a reduction, the vector is the canonical set of the reduced statistics (maths.md
+        M-RED-CONJUGATION), by the same rule: one coefficient of each group of coefficients that
+        equal one another, their conjugates or their opposites, whatever the data; one value for a
+        coefficient whose imaginary part is null by construction, or whose real part is, and two for
+        any other. After ``iso`` on 2D and HEALPix data every coefficient gives one value.
 
         Parameters
         ----------
@@ -370,19 +376,12 @@ class STStatistics:
         """
         backend = self._backend_object()
         xp = backend.xp
-        canonical = self._canonical()
-        tables = _vector_tables(backend, _vector_specs(self._layout, canonical), self._buffer)
-        vector = _vector_function(backend.name, self._layout, canonical)(self._buffer, tables)
+        tables = _vector_tables(backend, _vector_specs(self._layout), self._buffer)
+        vector = _vector_function(backend.name, self._layout)(self._buffer, tables)
         if mask_st is None:
             return vector
         keep = _mask_positions(mask_st, int(vector.shape[0]))
         return xp.take(vector, constant(backend, keep, vector, "int32"), axis=0)
-
-    def _canonical(self) -> bool:
-        """Whether :meth:`to_vector` and the loss read the canonical set (maths.md M-CANON, "The
-        vector"): statistics that are not reduced. Reduced statistics keep the vector of M-FLAT
-        (M-CANON, "Reduced statistics")."""
-        return self._reductions == _NO_REDUCTION
 
     def _to_loss_vector(
         self,
@@ -396,8 +395,8 @@ class STStatistics:
 
         Internal. It is the real vector of :meth:`to_vector`, with options, so that the loss, the
         squared distance of two such vectors, is the sum of the squared moduli of the differences
-        of the canonical coefficients (OP-39); the syntheses take no reduced statistics, whose
-        vector drops parts (OP-37). ``mean_along_batch`` first averages every family over the
+        of the canonical coefficients (OP-39); the syntheses take no reduced statistics.
+        ``mean_along_batch`` first averages every family over the
         batch (one row); ``keep_batch_dim`` returns ``(Nb, n)`` (``(1, n)`` with
         ``mean_along_batch``) instead of one flat vector, in which each family holds every batch
         element in turn. ``weights`` multiplies the families it names (STL's ``reweight``:
@@ -414,7 +413,7 @@ class STStatistics:
             )
         n_batch = int(self._buffer.shape[0])
         parts: list[Any] = []
-        specs = _vector_specs(self._layout, self._canonical())
+        specs = _vector_specs(self._layout)
         tables = _vector_tables(backend, specs, self._buffer)
         for grid, spec, found in zip(self._grids, specs, tables, strict=True):
             floats = _family_floats(backend, self._buffer, spec, found)
@@ -446,20 +445,44 @@ class STStatistics:
         every reduction wanted: reduced statistics are not reduced again.
         The reductions are not defined on the statistics of a tensor product: they raise.
 
+        The orientations of 2D data and the gauges of HEALPix data cover [0, π), and a filter
+        turned by π gives the conjugate coefficient; ``iso`` and ``angular_fourier`` count it
+        (M-RED-CONJUGATION). On 1D data the orientations are no rotations: with L = 2 the second
+        filter is the conjugate of the first, and both reductions give the statistics of L = 1;
+        with L = 1 they change no value.
+
+        To keep some channels, reduce first, then :meth:`select`, or the reverse: the coefficients
+        are the same. When the selection takes both orders of a channel pair, :meth:`to_vector` may
+        be longer after the first than after the second, some coefficients being there twice.
+
         Parameters
         ----------
         iso : bool
-            M-RED-ISO: S1 and S2 averaged over the orientations, S3 and S4 averaged over the
-            first orientation at fixed orientation differences modulo L. A filter at the low-pass
+            M-RED-ISO, on 2D and HEALPix data: S1 and S2 averaged over the orientations, S3 and S4
+            averaged over the first orientation at fixed orientation differences modulo L, and the
+            real part taken:
+            the average over the 2 L orientations of the last filter over [0, 2π), unchanged
+            when every orientation turns by π / L. A filter at the low-pass
             scale J has one orientation: a term is averaged over those of its
             wavelets only, its difference along the axis of that filter being 0 (M-LOWPASS).
+            It forgets which way a pattern points, for example that of plumes in a wind: the
+            statistics that are not reduced hold it, and so do the odd harmonics of
+            ``angular_fourier`` without ``iso``.
         angular_fourier : bool
-            M-RED-ANG: an orthonormal DFT over the orientation axes of S3 and S4 (over the
-            orientation differences after ``iso``), keeping the first ``angular_harmonics``
-            harmonics. It is allowed without ``iso``. Along the axis of a filter at J, only the
-            harmonic 0 exists, equal to the term.
+            M-RED-ANG: an orthonormal DFT over the orientation axes of S3 and S4, keeping the
+            first ``angular_harmonics`` harmonics. After ``iso`` it is over the L orientation
+            differences. Without it, it is over the L orientations of each first filter and the
+            2 L orientations of the last one over [0, 2π), there with a factor √2 smaller than the
+            orthonormal one. The even harmonics of the last filter are the harmonics of the real
+            parts of the coefficients, as in ESTEL 1.0.0, and the odd ones carry their imaginary
+            parts at the same scale; in :meth:`full_grid`, the squared moduli of all the harmonics
+            sum to those of the coefficients. Turning every orientation by π / L multiplies each
+            harmonic by a phase. Along the axis of a filter at J, only the harmonic 0 exists, equal
+            to the term.
         angular_harmonics : int or None
-            The harmonics ``angular_fourier`` keeps, between 1 and L; all L by default (OP-17).
+            The harmonics ``angular_fourier`` keeps along each axis, those of an axis that has
+            fewer being all kept: between 1 and L, or 2 L without ``iso`` on 2D and HEALPix data;
+            by default all of them (OP-17).
         scale_cosine : bool
             M-RED-SCALE, which needs ``iso``: the scales of S3 and S4 reparametrised as
             ``(j1, a, b)`` with ``j2 = j1 + a``, ``j3 = j1 + b`` and ``0 ≤ a ≤ b < dj``, an
@@ -520,14 +543,24 @@ class STStatistics:
         plan = cast(STPlanSingleDomain, self._plan)
         L, J = plan.L, plan.J  # noqa: N806
         n_scales = len(plan.scales)  # the wavelet scales, and the low-pass scale (M-LOWPASS)
-        n_angular = _check_count("angular_harmonics", angular_harmonics, L, "L")
+        rotating = plan.rotating
+        # Without iso, the last filter has 2 L harmonics (M-RED-CONJUGATION).
+        full_turn = rotating and not iso
+        n_angular = _check_count(
+            "angular_harmonics",
+            angular_harmonics,
+            2 * L if full_turn else L,
+            "2 L" if full_turn else "L",
+        )
         n_scale = _check_count("scale_harmonics", scale_harmonics, J, "J")
         width = _check_count("dj", dj, J, "J")
         if iso:
             self._check_complete(ORIENTATION_AXES, L, "iso", "orientation")
         elif angular_fourier:
+            # On 1D data with L = 2, S1 and S2 keep one orientation too.
+            transformed = tuple(ORIENTATION_AXES) if plan.paired else ("S3", "S4")
             self._check_complete(
-                {k: v for k, v in ORIENTATION_AXES.items() if k in ("S3", "S4")},
+                {k: v for k, v in ORIENTATION_AXES.items() if k in transformed},
                 L,
                 "angular_fourier",
                 "orientation",
@@ -539,12 +572,13 @@ class STStatistics:
         backend = self._backend_object()
         buffer, layout = self._buffer, self._layout
         if iso:
-            buffer, layout = _reduced(backend, buffer, reduce_iso(layout, L))
+            buffer, layout = _reduced(backend, buffer, reduce_iso(layout, L, J, rotating))
         if angular_fourier:
-            for per_axis in reduce_angular_fourier(layout, n_angular, iso):
-                buffer, layout = _reduced(backend, buffer, per_axis)
+            transform = reduce_angular_fourier(layout, n_angular, iso, L, J, rotating)
+            buffer, layout = _reduced(backend, buffer, transform)
         if scale_cosine:
-            transform = reduce_scale_cosine(layout, J, n_scale, width, plan.has_lowpass)
+            how = Reduction(iso, n_angular if angular_fourier else None, L, rotating)
+            transform = reduce_scale_cosine(layout, J, n_scale, width, how, plan.has_lowpass)
             buffer, layout = _reduced(backend, buffer, transform)
         reductions = _Reductions(
             iso=iso,
@@ -586,6 +620,7 @@ class STStatistics:
         """
         arrays, content = _schema.read(path, _schema.STATISTICS_FORMAT)
         _check_lowpass_scale(path, content.get("plan"))
+        _check_reductions(path, content.get("reductions"))
         on_backend = _arrays_on_backend(arrays)
         try:
             statistics = _from_payload(arrays, on_backend, content)
@@ -681,6 +716,8 @@ class STStatistics:
                 "iso": state.iso,
                 "angular_fourier": state.angular_fourier,
                 "scale_cosine": None if state.scale_cosine is None else list(state.scale_cosine),
+                # Read by _check_reductions: the reductions of M-RED-CONJUGATION, not those before.
+                **({} if state == _NO_REDUCTION else {"canonical_set": True}),
             },
             "reference": None
             if self._reference is None
@@ -795,35 +832,11 @@ each written at its place in the vector of the family (a :class:`_layout.Pack` w
 are the vector's)."""
 
 
-def _vector_spec(layout: Layout, grid: FamilyGrid, parts: int) -> VectorSpec:
-    """The :data:`VectorSpec` of ``grid`` in ``layout``, ``parts`` floats per entry."""
-    order = compact.grid_order(grid)
-    if grid.shapes is None:
-        return compact.unpack_spec(layout, grid.name, order, parts)
-    sizes = np.array(
-        [int(np.prod(grid.kind_shape(int(k)), dtype=np.int64)) for k in grid.kinds[order]],
-        dtype=np.int64,
-    )
-    starts = (np.cumsum(sizes) - sizes) * parts
-    n_floats = int(sizes.sum()) * parts
-    groups = []
-    for shape, rows in grid.shape_groups(order):
-        n_o = int(np.prod(shape, dtype=np.int64))
-        write = Pack(
-            kinds=np.zeros(rows.shape[0], dtype=np.int64),
-            within=np.arange(n_o * parts, dtype=np.int64).reshape(1, n_o, parts),
-            starts=starts[rows],
-            n_floats=n_floats,
-            whole=False,
-        )
-        groups.append((compact.unpack_spec(layout, grid.name, order[rows], parts), write))
-    return tuple(groups)
-
-
 def _canonical_spec(layout: Layout, grid: FamilyGrid) -> VectorSpec:
     """The :data:`VectorSpec` of the complex family ``grid`` on the canonical set (maths.md
-    M-CANON, "The vector"): the entries that its chunks store, in the order of its full grid, one
-    float for an entry real by construction, two for any other: the floats of the chunks, moved
+    M-CANON, "The vector"; M-RED-CONJUGATION for a reduced family): the entries that its chunks
+    store, in the order of its full grid, one float for an entry real by construction, or whose
+    real part is null, two for any other: the floats of the chunks, moved
     from the order of the buffer to that of the grid, one orientation shape at a time."""
     order = compact.grid_order(grid)
     sizes = grid.floats_per_kind[grid.kinds[order]]
@@ -835,7 +848,7 @@ def _canonical_spec(layout: Layout, grid: FamilyGrid) -> VectorSpec:
         used, kinds = compact._own_kinds(grid, order[rows])
         write = Pack(
             kinds=kinds,
-            within=compact.within_chunk(grid.real_in(shape)[used], grid.stored_in(shape, used)),
+            within=compact._within_kinds(grid, shape, used),
             starts=starts[rows],
             n_floats=n_floats,
             whole=False,
@@ -845,19 +858,15 @@ def _canonical_spec(layout: Layout, grid: FamilyGrid) -> VectorSpec:
 
 
 @functools.lru_cache(maxsize=64)
-def _vector_specs(layout: Layout, canonical: bool = False) -> tuple[VectorSpec, ...]:
-    """For each family, how :meth:`STStatistics.to_vector` reads it: its chunks in the order of
-    its full grid. In the form of M-FLAT: (re, im) for a complex family (0 for the imaginary part
-    of a real entry), re alone for mean, var and the families of ``REAL_PART_ONLY`` (OP-37). With
-    ``canonical``, the canonical set (M-CANON, "The vector"; :func:`_canonical_spec`): the
-    entries stored, one float for a real entry, two for any other. Tables of one row per chunk."""
-    if canonical:
-        return tuple(
-            _canonical_spec(layout, grid) if grid.is_complex else _vector_spec(layout, grid, 1)
-            for grid in layout.grids
-        )
+def _vector_specs(layout: Layout) -> tuple[VectorSpec, ...]:
+    """For each family, how :meth:`STStatistics.to_vector` reads it: the canonical set (M-CANON,
+    "The vector"; :func:`_canonical_spec`), in the order of its full grid; mean and var, whose
+    chunks are of one kind and hold real entries alone, are one gather. Tables of one row per
+    chunk."""
     return tuple(
-        _vector_spec(layout, grid, 2 if grid.is_complex and grid.name not in REAL_PART_ONLY else 1)
+        _canonical_spec(layout, grid)
+        if grid.is_complex
+        else compact.unpack_spec(layout, grid.name, compact.grid_order(grid), 1)
         for grid in layout.grids
     )
 
@@ -896,13 +905,12 @@ def _family_floats(backend: Backend, buffer: Any, spec: VectorSpec, tables: Any)
 
 
 @functools.lru_cache(maxsize=64)
-def _vector_function(backend_name: str, layout: Layout, canonical: bool = False) -> Any:
+def _vector_function(backend_name: str, layout: Layout) -> Any:
     """The flattening of :meth:`STStatistics.to_vector` for ``layout``, a function of the
     buffer and of the tables of the chunks (``_layout.ChunkTables``, one per family), compiled
-    once per layout where the backend compiles (``Backend.jit``; the identity on PyTorch);
-    ``canonical`` is that of :func:`_vector_specs`."""
+    once per layout where the backend compiles (``Backend.jit``; the identity on PyTorch)."""
     backend = _registry.backend_named(backend_name)
-    specs = _vector_specs(layout, canonical)
+    specs = _vector_specs(layout)
 
     def vector(buffer: Any, tables: tuple[Any, ...]) -> Any:
         xp = backend.xp
@@ -973,11 +981,32 @@ def _positions(axis: str, value: Any, size: int) -> int | NDArray[np.int64]:
     return found.astype(np.int64)
 
 
-def _select_family(layout: Layout, name: str, index: dict[str, Any]) -> Copy | Chunked:
+def _fixed(
+    grid: FamilyGrid, chosen: dict[str, int | NDArray[np.int64]]
+) -> tuple[tuple[str, int], ...]:
+    """``FamilyGrid.fixed`` of a selection of ``grid``: the channels and the scales that it, or an
+    earlier one, dropped with an integer. Once both channels are dropped, a reduction reads
+    whether they are equal, nothing more: they are written (0, 0) or (0, 1), so that the
+    selections of two auto pairs keep equal layouts, and trees that ``tree_map`` takes together."""
+    dropped = {
+        axis: grid.coords[grid.axis(axis)][where]
+        for axis, where in chosen.items()
+        if isinstance(where, int) and axis in ("c1", "c2", *SCALES)
+    }
+    found = {**dict(grid.fixed), **dropped}
+    if "c1" in found and "c2" in found:
+        found = {**found, "c1": 0, "c2": int(found["c1"] != found["c2"])}
+    return tuple(sorted(found.items()))
+
+
+def _select_family(
+    layout: Layout, name: str, index: dict[str, Any], reduced: bool
+) -> Copy | Chunked:
     """The selection of one family as a static map (reference, §10.5.6): which chunk of the family
     each chunk of the result is, then the positions kept along its orientation axes, with the
-    new axes and coordinates. Computed on the chunks, with tables their size, never the size of
-    the coefficients or of the full grid."""
+    new axes and coordinates. ``reduced`` says statistics already reduced, which no reduction
+    reads again: their selection does not record what it dropped (:func:`_fixed`). Computed on the
+    chunks, with tables their size, never the size of the coefficients or of the full grid."""
     if not index:
         return Copy(name)
     grid = layout.grid(name)
@@ -1027,9 +1056,14 @@ def _select_family(layout: Layout, name: str, index: dict[str, Any]) -> Copy | C
     # A chunk of the low-pass scale has no coefficient at the orientations it does not hold.
     inside = np.array([f is not None for f in found], dtype=bool)[grid.kinds[sources]]
     positions, sources = positions[inside], sources[inside]
-    real = grid.real.reshape(-1, *grid.orientations)
-    for a, where in sorted(turned.items(), reverse=True):  # the last axis first
-        real = np.take(real, where, axis=1 + a)
+
+    def selected(table: NDArray[np.bool_]) -> NDArray[np.bool_]:
+        """A table of one entry per kind and orientation, at the orientations selected."""
+        chosen_of = table.reshape(-1, *grid.orientations)
+        for a, where in sorted(turned.items(), reverse=True):  # the last axis first
+            chosen_of = np.take(chosen_of, where, axis=1 + a)
+        return chosen_of.reshape(table.shape[0], -1)
+
     full = tuple(len(coords[i]) for i in keep if i >= k)
     held = [_Held(full, None, ()) if f is None else f for f in found]
     partial = tuple(
@@ -1042,7 +1076,9 @@ def _select_family(layout: Layout, name: str, index: dict[str, Any]) -> Copy | C
         n_chunk_axes=len(chunk_axes),
         chunks=positions[:, chunk_axes],
         kinds=grid.kinds[sources],
-        real=real.reshape(real.shape[0], -1),
+        real=selected(grid.real),
+        imaginary=None if grid.imaginary is None else selected(grid.imaginary),
+        fixed=() if reduced else _fixed(grid, chosen),
         shapes=None
         if all(h.shape == full for h in held)
         else np.array([h.shape for h in held], dtype=np.int32),
@@ -1056,7 +1092,8 @@ def _select_family(layout: Layout, name: str, index: dict[str, Any]) -> Copy | C
 
 
 def _selected_sources(grid: FamilyGrid, orientations: bool, channels: bool) -> dict[str, Any]:
-    """The fields ``turned`` and ``exchanged`` of a selection of ``grid``, to replace its own:
+    """The fields of a selection of ``grid`` that say which entries it stores, ``turned`` and
+    ``exchanged``, or ``sources`` and ``links`` for a reduced family, to replace its own:
     what the selection keeps of the canonical set (maths.md M-CANON, "Selections"). An entry left
     out of a chunk is read from an entry of the same chunk, so a selection that takes whole chunks
     keeps them as they are. Two cases store more:
@@ -1068,6 +1105,10 @@ def _selected_sources(grid: FamilyGrid, orientations: bool, channels: bool) -> d
       the entries of these chunks, as the chunk of the other order stores its own.
 
     Nothing to replace for a family that leaves no entry out."""
+    if grid.sources is not None and grid.links is not None:
+        if orientations:
+            return {"sources": None, "links": None}
+        return _own_sources(grid.sources, grid.links) if channels else {}
     if grid.exchanged is None:
         return {}
     if orientations:
@@ -1075,6 +1116,25 @@ def _selected_sources(grid: FamilyGrid, orientations: bool, channels: bool) -> d
     if not channels:
         return {}
     return {"exchanged": np.where(grid.exchanged == 2, 0, grid.exchanged)}
+
+
+def _own_sources(sources: NDArray[np.int32], links: NDArray[np.uint8]) -> dict[str, Any]:
+    """``sources`` and ``links`` of a reduced family (``FamilyGrid``), each entry read from the
+    chunk of the other channel order being read from its own chunk: of the entries that share a
+    source there, the first is stored, and the others are read from it, by the way from the one to
+    the source, then from the source to the other."""
+    n_kinds, size = sources.shape
+    own = np.arange(size, dtype=np.int64)
+    kinds = np.arange(n_kinds)[:, None]
+    other = (links & OTHER_ORDER) != 0
+    # The first entry of each group of entries that share a source in the other chunk.
+    same = (sources[:, :, None] == sources[:, None, :]) & other[:, :, None] & other[:, None, :]
+    first = np.where(other, np.argmax(same, axis=2), own)
+    way = links & (CONJUGATED | NEGATED)
+    return {
+        "sources": np.where(other, first, sources),
+        "links": np.where(other, way ^ way[kinds, first], links),
+    }
 
 
 class _Held(NamedTuple):
@@ -1238,6 +1298,24 @@ def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
             "without their low-pass scale J, written by a version of ESTEL that did not compute it "
             "(maths.md §1.15): they have fewer coefficients than those of this version. Compute "
             "the statistics again and save them with STStatistics.save."
+        )
+
+
+def _check_reductions(path: str | os.PathLike[str], state: Any) -> None:
+    """Raise when the file at ``path``, whose reductions are ``state``, holds statistics reduced
+    before LF32: ``iso`` kept imaginary parts, ``angular_fourier`` covered [0, π), and the file has
+    every entry, equal ones included (maths.md M-RED-CONJUGATION). Such a file has the schema
+    version of this one, and would load as statistics that no version computes. The files written
+    since say ``canonical_set``; the tables of the layout do not tell, since a family that leaves
+    nothing out has none. Statistics that are not reduced did not change."""
+    if not isinstance(state, dict) or state.get("canonical_set"):
+        return
+    if any(state.get(name) for name in ("iso", "angular_fourier", "scale_cosine")):
+        raise ValueError(
+            f"the file {os.fspath(path)} holds statistics reduced by a version of ESTEL whose "
+            "reductions differ from those of this one (maths.md M-RED-CONJUGATION). Reduce again "
+            "the statistics they come from, loaded from their own file or computed again, with "
+            "STStatistics.reduce, and save the result with STStatistics.save."
         )
 
 

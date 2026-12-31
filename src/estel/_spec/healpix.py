@@ -1427,11 +1427,13 @@ def spec_apply_healpix(
     5. normalisation (M-NORM): ``"self"``, ``"ref"`` with ``ref``, the ``"reference"`` of other
        statistics, or ``"none"``;
     6. the reductions asked for, in the order ``iso``, ``angular_fourier``, ``scale_cosine``,
-       with the terms at J as M-LOWPASS says (``common.spec_iso_lowpass`` and the two after it);
+       consistent with the conjugation of the gauges across π (M-RED-CONJUGATION;
+       ``common.spec_iso_conjugation`` and ``common.spec_angular_fourier_conjugation``; since
+       LF32), with the terms at J as M-LOWPASS says;
     7. the flattening, if asked, under ``"vector"``: the canonical set as one real vector
        (M-CANON, "The vector"; ``common.spec_flatten_canonical`` on the sets of
-       ``spec_canonical_sets_healpix``), or, for reduced statistics, the real form of M-FLAT
-       (M-CANON, "Reduced statistics").
+       ``spec_canonical_sets_healpix``, or, for reduced statistics, on those of
+       ``common.spec_canonical_sets_reduced``, M-RED-CONJUGATION).
 
     J and L default to M-DEF-HEALPIX; ``standardize`` is True by default (M-DEF-HEALPIX, OP-120).
     There is no spectrum (LF24).
@@ -1461,13 +1463,17 @@ def spec_apply_healpix(
         reference = common.spec_reference(out, ref_batch_mean) if ref is None else ref
         out = {**common.spec_normalize(out, reference), "reference": reference}
     if iso:  # 6
-        out = common.spec_iso_lowpass(out)
+        out = common.spec_iso_conjugation(out, rotation=True)
     if angular_fourier:
-        out = common.spec_angular_fourier_lowpass(out, angular_harmonics, after_iso=iso)
+        out = common.spec_angular_fourier_conjugation(out, angular_harmonics, iso, rotation=True)
     if scale_cosine:
         out = common.spec_scale_cosine_lowpass(out, scale_harmonics, dj)
-    if flatten and (iso or angular_fourier or scale_cosine):  # 7, reduced statistics
-        out["vector"] = common.spec_flatten(out, flatten_complex=True)
+    if flatten and (iso or angular_fourier):  # 7, the canonical set of reduced statistics
+        sets = common.spec_canonical_sets_reduced(
+            n_scales, n_gauges, True, x.shape[1], cross_matrix, iso, angular_fourier,
+            angular_harmonics, scale_cosine, scale_harmonics, dj,
+        )  # fmt: skip
+        out["vector"] = common.spec_flatten_canonical(out, sets)
     elif flatten:  # 7, the canonical set
         sets = spec_canonical_sets_healpix(n_scales, n_gauges, x.shape[1], cross_matrix)
         out["vector"] = common.spec_flatten_canonical(out, sets)

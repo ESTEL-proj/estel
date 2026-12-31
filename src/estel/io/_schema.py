@@ -45,6 +45,8 @@ low-pass scale J, which their plan declares, ``"lowpass"`` (LF6: a file without 
 ``STStatistics.load``). Version 3: the statistics hold the canonical set (maths.md M-CANON;
 LF20), and a family that leaves entries out says, per kind of chunk, which ones, and so which
 entry each is read from (``family__<i>__turned``, ``__exchanged``; ``statistics._grid.FamilyGrid``).
+Statistics that were reduced say ``canonical_set`` with their reductions (maths.md
+M-RED-CONJUGATION; LF32): a file of version 3 without it is refused, ``STStatistics.load``.
 Files of versions 1 and 2 are refused."""
 
 META = "__meta__"
