@@ -143,6 +143,7 @@ ROUNDING: dict[str, tuple[float, float]] = _PER_DTYPE["rounding"]
 other than the reference values, which keep the starting values of the CPU rows of reference, §5.2
 (``docs/policy/TOLERANCES.md``)."""
 
+
 def _mps() -> dict[str | None, tuple[float, float]]:
     """The row ``[mps.float32]`` (key None) and its sub-tables, each of ``FAMILIES``, checked."""
     row = tomllib.loads(TABLE.read_text()).get("mps", {}).get("float32")

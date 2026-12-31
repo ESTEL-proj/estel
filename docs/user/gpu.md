@@ -65,17 +65,18 @@ estel.set_default_device("mps")
   float64. On this device both are in float32. On the CPU, taking them so does not raise the error
   of the statistics, which comes from the other float32 operations.
 - **PyTorch only.** The JAX backend does not have this device.
-- **Not in CI, and its tolerances are not calibrated.** On a Mac, from a checkout,
+- **Not in CI.** Its tolerances are calibrated on an Apple M1 Pro. On a Mac, from a checkout,
   `ESTEL_TEST_MPS=1 pytest tests/backend/test_mps.py` compares the statistics with those of the
   CPU in float64, and `python -m bench.mps_timings` times both devices in about a minute.
-- **PyTorch 2.15 or later.** ESTEL was not checked with older ones on this device, where some give
-  wrong gradients, silently: it refuses them there.
+- **Use PyTorch 2.15 or later.** With an older one, gradients, and so syntheses, can be wrong on
+  this device without any error: this was seen in PyTorch 2.10, and fixed in March 2026. ESTEL is
+  checked with 2.15, and gives one warning with an older one.
 - **What to put on it:** 2D fields from 256² on, HEALPix maps and films. Statistics with the gradient
-  of a loss, on an Apple M1 Pro, one run on 31 December 2026, before the last changes of the
-  products of small maps, the CPU's time over the GPU's: 1.0 for
-  a 2D field of 128², 1.9 at 256², 3.5 at 512², 4.3 at 1024²; 4.6 and 6.4 for HEALPix maps of depth 5
-  and 6; 2.0 and 2.7 for films of 64² × 32 and 128² × 32. For 1D series, expect no gain below some
-  500,000 pixels. The figures are in the card
+  of a loss, on an Apple M1 Pro, one run on 31 December 2026, the CPU's time over the GPU's: 1.1 for
+  a 2D field of 128², 1.9 at 256², 3.4 at 512², 3.9 at 1024²; 4.0 and 5.2 for HEALPix maps of depth 5
+  and 6; 1.8 and 2.4 for films of 64² × 32 and 128² × 32; 1.8 for a synthesis of 100 iterations at
+  256². 1D series gain little: 0.8 at 4,096 pixels, 1.0 to 1.3 at 65,536, 1.4 at 524,288. The
+  figures are in the card
   [LF102](https://github.com/ESTEL-proj/estel/blob/main/docs/register/LF102.md).
 - **Memory.** PyTorch keeps the memory it frees on this device for later: after the statistics of a
   film of 128² × 32 with their gradient, whose arrays held 7.2 GiB at the most, it kept 17.7 GiB.
