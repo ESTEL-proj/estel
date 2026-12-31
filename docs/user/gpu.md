@@ -67,8 +67,13 @@ estel.set_default_device("mps")
 - **PyTorch only.** The JAX backend does not have this device.
 - **Not in CI, and its tolerances are not calibrated.** On a Mac, from a checkout,
   `ESTEL_TEST_MPS=1 pytest tests/backend/test_mps.py` compares the statistics with those of the
-  CPU in float64, and `python -m bench.mps_timings` times both devices in about a minute: run it
-  before moving your work there.
+  CPU in float64, and `python -m bench.mps_timings` times both devices in about a minute.
+- **The gain grows with the field.** On an Apple M1 Pro, one run on 31 December 2026, the
+  statistics of one periodic 2D field with the gradient of a loss took the same time on both devices
+  at 128², and 1.8 to 2.1 times less on the GPU from 256² to 1024²; a synthesis was slower on the
+  GPU at 128² and 1.5 times faster at 256². The other geometries were not timed: `--geometries`
+  times a 1D series, a HEALPix map and two films. The figures are in the card
+  [LF102](https://github.com/ESTEL-proj/estel/blob/main/docs/register/LF102.md).
 
 ## Performance
 
