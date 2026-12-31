@@ -19,9 +19,11 @@ from typing import Any
 import numpy as np
 import pytest
 import torch
+import torch._dynamo  # the first FakeTensorMode imports it, 0.7 s: here, so that no test pays
 from torch._subclasses.fake_tensor import FakeTensorMode
+from torch.overrides import TorchFunctionMode
 from torch.utils._python_dispatch import TorchDispatchMode
-from torch.utils._pytree import tree_leaves
+from torch.utils._pytree import tree_leaves, tree_map_only
 
 import estel
 from estel.backend import _registry
@@ -34,8 +36,6 @@ _DOUBLE = (torch.float64, torch.complex128)
 
 @pytest.fixture(autouse=True)
 def _on_torch_in_float32(monkeypatch: pytest.MonkeyPatch) -> None:
-    if estel.get_backend() != "torch":
-        pytest.skip("MPS is a device of the PyTorch backend")
     monkeypatch.setattr("estel._config._dtype", "float32")
     monkeypatch.setattr(_registry, "_device", "cpu")
 
@@ -284,15 +284,38 @@ def test_no_double_precision_in_a_synthesis(
     np.testing.assert_array_equal(np.asarray(resumed.field), np.asarray(run.field))
 
 
+class _IndexByShape(TorchFunctionMode):
+    """Indexes a fake array by its shape alone: PyTorch's own indexing asks for the driver of the
+    device, which PyTorch has for MPS on a Mac only."""
+
+    def __torch_function__(
+        self, func: Any, types: Any, args: Any = (), kwargs: dict[str, Any] | None = None
+    ) -> Any:
+        if func is not torch.Tensor.__getitem__:
+            return func(*args, **(kwargs or {}))
+        x, index = args
+        arrays = [t for t in tree_leaves(index) if isinstance(t, torch.Tensor)]
+        assert all(t.device == x.device for t in arrays), "an index is on another device"
+        x_meta, index_meta = tree_map_only(
+            torch.Tensor, lambda t: torch.empty(t.shape, dtype=t.dtype, device="meta"), (x, index)
+        )
+        return torch.empty(x_meta[index_meta].shape, dtype=x.dtype, device=x.device)
+
+
+@pytest.mark.slow
 def test_the_operator_runs_on_arrays_named_mps(monkeypatch: pytest.MonkeyPatch) -> None:
     """The forward pass on fake arrays of the device ``mps``, with its products: every array of the
-    plan goes there, none in double precision, and no operation mixes it with the CPU."""
-    monkeypatch.setattr(_moments, "GRAM_BLOCK", 7)
+    plan goes there, none in double precision, and no operation mixes it with the CPU. It runs
+    where PyTorch is not built for MPS too, as on CI: hence the index of the device, without which
+    a transfer asks for its driver, and ``_IndexByShape``. Slow: thousands of operations on fake
+    arrays, 0.7 s of CPU on an M1 Pro, too near the budget of 1 s for CI, which is slower."""
+    monkeypatch.setattr(_moments, "GRAM_BLOCK", 100)
     monkeypatch.setattr(_moments, "COMPLEX_PRODUCT_LIMIT", 100)
     data, build = _data("2D masked")
-    _registry._device = "mps"
-    with FakeTensorMode(allow_non_fake_inputs=True), _NoDouble():  # type: ignore[no-untyped-call]
-        array = torch.zeros(data.array.shape, dtype=torch.float32, device="mps")
+    _registry._device = "mps:0"
+    fake = FakeTensorMode(allow_non_fake_inputs=True)
+    with fake, _NoDouble(), _IndexByShape():  # type: ignore[no-untyped-call]
+        array = torch.zeros(data.array.shape, dtype=torch.float32, device="mps:0")
         field = type(data)._from_parts(array, data.mask, data.pbc, "torch", data._meta())
         vector = build().apply(field).to_vector()
     assert vector.device.type == "mps"
