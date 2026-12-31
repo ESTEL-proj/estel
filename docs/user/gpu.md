@@ -68,17 +68,19 @@ estel.set_default_device("mps")
 - **Not in CI, and its tolerances are not calibrated.** On a Mac, from a checkout,
   `ESTEL_TEST_MPS=1 pytest tests/backend/test_mps.py` compares the statistics with those of the
   CPU in float64, and `python -m bench.mps_timings` times both devices in about a minute.
-- **The gain depends on the data.** Statistics with the gradient of a loss, on an Apple M1 Pro, one
-  run on 31 December 2026: the same time on both devices for a periodic 2D field of 128², and 1.8 to
-  2.1 times less on the GPU from 256² to 1024²; 5 times less for a HEALPix map of depth 5; 2.0 and
-  2.3 times less for films of 64² × 32 and 128² × 32, the larger one timed once, with 10.6 GiB of
-  memory. These times predate two changes of the products there, the faster ones of large maps and the
-  blocks of the power spectrum (LF102). A 2D
-  synthesis was slower on the GPU at 128² and 1.5 times faster at 256². **Leave 1D series on the
-  CPU:** one of 65,536 pixels, the only size measured, took 4.3 times longer on the GPU. The
-  figures are in the card
-  [LF102](https://github.com/ESTEL-proj/estel/blob/main/docs/register/LF102.md); the option
-  `--geometries` of the script times the 1D series, the HEALPix map and the films.
+- **PyTorch 2.15 or later.** Older ones can give wrong gradients on this device, silently: ESTEL
+  refuses them there.
+- **What to put on it:** 2D fields from 256² on, HEALPix maps and films. Statistics with the gradient
+  of a loss, on an Apple M1 Pro, one run on 31 December 2026, the CPU's time over the GPU's: 1.0 for
+  a 2D field of 128², 1.9 at 256², 3.5 at 512², 4.3 at 1024²; 4.6 and 6.4 for HEALPix maps of depth 5
+  and 6; 2.0 and 2.7 for films of 64² × 32 and 128² × 32. For 1D series, expect no gain below some
+  500,000 pixels. The figures are in the card
+  [LF102](https://github.com/ESTEL-proj/estel/blob/main/docs/register/LF102.md).
+- **Memory.** PyTorch keeps the memory it frees on this device for later: after the statistics of a
+  film of 128² × 32 with their gradient, whose arrays held 7.2 GiB at the most, it kept 17.7 GiB.
+  `torch.mps.empty_cache()` gives back what no array uses. To bound it, call
+  `torch.mps.set_per_process_memory_fraction(fraction)` first: beyond that fraction of the memory
+  that Metal recommends for the machine, PyTorch raises an out-of-memory error.
 
 ## Performance
 
