@@ -163,18 +163,28 @@ class _Switched(NamedTuple):
 
 
 _MPS_SINCE = (2, 15)
-"""The first PyTorch that ESTEL accepts on MPS, the only one measured there (LF102): up to 2.10 at
-least, the gradients of complex products are wrong, silently
+"""The first PyTorch on MPS that gives no warning, the one ESTEL is checked with there (LF102): up to
+2.10 at least, the gradients of complex products are wrong, silently
 (https://github.com/pytorch/pytorch/issues/177734, fixed in March 2026)."""
+_mps_version_checked = False
+""":func:`_check_version_on_mps` has looked at the version in this process."""
 
 
 def _check_version_on_mps() -> None:
+    """Warn, once per process, when PyTorch is older than ``_MPS_SINCE``."""
+    global _mps_version_checked
+    if _mps_version_checked:
+        return
+    _mps_version_checked = True
     if tuple(int(part) for part in torch.__version__.split(".")[:2]) < _MPS_SINCE:
-        raise RuntimeError(
-            f"ESTEL needs PyTorch {'.'.join(map(str, _MPS_SINCE))} or later on the device 'mps', "
-            f"the GPU of a Mac, and this is PyTorch {torch.__version__}: ESTEL was not checked "
-            "with older ones there, and some give wrong gradients, silently. Either upgrade it, "
-            "pip install --upgrade torch, or stay on the CPU, estel.set_default_device('cpu')."
+        warnings.warn(
+            "gradients, and so syntheses, can be wrong without any error on the device 'mps', the "
+            f"GPU of a Mac, with this PyTorch, {torch.__version__}: seen in PyTorch 2.10, corrected "
+            f"in March 2026. ESTEL is checked there with {'.'.join(map(str, _MPS_SINCE))}: upgrade "
+            "PyTorch, pip install --upgrade torch, or stay on the CPU, "
+            "estel.set_default_device('cpu').",
+            UserWarning,
+            stacklevel=_stacklevel_outside_estel(),
         )
 
 
@@ -188,7 +198,7 @@ def ensure_full_precision(device: str, dtype: str) -> None:
     user's values. The setting is global because autograd runs the backward pass later, after
     ESTEL returns; a hand-written gradient is not allowed in the Python engine. Later calls
     change nothing, so a user who runs those statements after building the first operator gets
-    TF32 back, for every operator. On MPS, a PyTorch older than 2.15 raises ``RuntimeError``.
+    TF32 back, for every operator. On MPS, a PyTorch older than 2.15 gives one warning.
     Other devices and float64 never touch the settings, and
     with PyTorch 2.9 or later, oneDNN's settings for the CPU are never touched (before, see
     :func:`_switch_cuda_matmul_off`).

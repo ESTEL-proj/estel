@@ -11,6 +11,7 @@ set, so that ``make check`` on a Mac never uses the GPU unasked::
 from __future__ import annotations
 
 import os
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -154,20 +155,33 @@ def test_double_precision_is_refused_on_mps(dtype: Any) -> None:
         _registry.current_backend().asarray(np.zeros(3), dtype, "mps")
 
 
-def test_an_old_pytorch_is_refused_on_mps(monkeypatch: pytest.MonkeyPatch) -> None:
-    """PyTorch's issue 177734: wrong gradients of complex products, silently, in 2.10."""
-    for version in ("2.15.0", "2.16.1+cpu", "3.0.0a0"):
+@pytest.mark.parametrize("chosen", [True, False], ids=["set_default_device", "first operator"])
+def test_an_old_pytorch_warns_once_on_mps(chosen: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """PyTorch's issue 177734: wrong gradients of complex products, silently, in 2.10. One warning
+    per process, when the device is chosen or else at the first operator; none from 2.15 on, nor
+    on the CPU."""
+
+    def use(version: str, device: str = "mps") -> list[warnings.WarningMessage]:
         monkeypatch.setattr(torch, "__version__", version)
-        _registry.ensure_full_precision("torch", "mps", "float32")
-    monkeypatch.setattr(torch, "__version__", "2.14.1")
-    _registry.ensure_full_precision("torch", "cpu", "float32")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            if chosen:
+                estel.set_default_device(device)
+            else:
+                _registry.ensure_full_precision("torch", device, "float32")
+        return caught
+
     monkeypatch.setattr(_primitives, "available_devices", lambda: ("cpu", "mps"))
-    message = r"needs PyTorch 2\.15 .*set_default_device\('cpu'\)"
-    with pytest.raises(RuntimeError, match=message):
-        _registry.ensure_full_precision("torch", "mps", "float32")
-    with pytest.raises(RuntimeError, match=message):
-        estel.set_default_device("mps")
-    assert _registry.default_device() == "cpu"
+    for version in ("2.15.0", "2.16.1+cpu", "3.0.0a0"):
+        monkeypatch.setattr(_primitives, "_mps_version_checked", False)
+        assert not use(version)
+    monkeypatch.setattr(_primitives, "_mps_version_checked", False)
+    assert not use("2.14.1", "cpu")
+    (warning,) = use("2.14.1")
+    assert warning.category is UserWarning
+    assert str(warning.message).startswith("gradients, and so syntheses, can be wrong")
+    assert "estel.set_default_device('cpu')" in str(warning.message)
+    assert not use("2.14.1")
 
 
 def test_a_synthesis_in_float64_from_statistics_on_mps_is_refused(

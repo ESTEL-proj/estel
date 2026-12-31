@@ -74,7 +74,8 @@ def set_default_device(device: str) -> None:
     Parameters
     ----------
     device : str
-        ``"cpu"``, ``"cuda"``, ``"cuda:N"`` or ``"mps"`` (PyTorch only, 2.15 or later).
+        ``"cpu"``, ``"cuda"``, ``"cuda:N"`` or ``"mps"`` (PyTorch only). On ``"mps"``, a PyTorch
+        older than 2.15, the version ESTEL is checked with there, gives one ``UserWarning``.
     """
     _registry.set_device(device)
 
