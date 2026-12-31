@@ -220,17 +220,21 @@ rtol = 5e-5
 atol = 5e-7
 calibrated = true
 
-[mps.float32.S3]  # the starting value: decision of 31 December 2026 (TOLERANCES.md)
+# The starting values, kept by the decision of 31 December 2026 (TOLERANCES.md): the rule asks 2e-4.
+[mps.float32.S3]
 rtol = 1e-4
 atol = 1e-6
+calibrated = false
 
-[mps.float32.S4]  # the starting value: decision of 31 December 2026 (TOLERANCES.md)
+[mps.float32.S4]
 rtol = 1e-4
 atol = 1e-6
+calibrated = false
 
-[mps.float32.vector]  # the starting value: decision of 31 December 2026 (TOLERANCES.md)
+[mps.float32.vector]
 rtol = 1e-4
 atol = 1e-6
+calibrated = false
 
 # ---------------------------------------------------------------- the Rust engine (step 2)
 #
