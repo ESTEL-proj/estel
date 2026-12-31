@@ -162,6 +162,21 @@ class _Switched(NamedTuple):
     """The statements that give back the values the user had."""
 
 
+_MPS_SINCE = (2, 15)
+"""The first PyTorch that ESTEL accepts on MPS, the only one measured there (LF102): 2.10 gives
+wrong gradients of complex products, silently (https://github.com/pytorch/pytorch/issues/177734)."""
+
+
+def _check_version_on_mps() -> None:
+    if tuple(int(part) for part in torch.__version__.split(".")[:2]) < _MPS_SINCE:
+        raise RuntimeError(
+            f"ESTEL needs PyTorch {'.'.join(map(str, _MPS_SINCE))} or later on the device 'mps', "
+            f"the GPU of a Mac, and this is PyTorch {torch.__version__}: older ones can give wrong "
+            "gradients there, silently. Either upgrade it, pip install --upgrade torch, or stay on "
+            "the CPU, estel.set_default_device('cpu')."
+        )
+
+
 def ensure_full_precision(device: str, dtype: str) -> None:
     """Switch TF32 off for float32 on CUDA, once per process: float32 is IEEE float32 on CUDA.
 
@@ -172,7 +187,8 @@ def ensure_full_precision(device: str, dtype: str) -> None:
     user's values. The setting is global because autograd runs the backward pass later, after
     ESTEL returns; a hand-written gradient is not allowed in the Python engine. Later calls
     change nothing, so a user who runs those statements after building the first operator gets
-    TF32 back, for every operator. Other devices and float64 never touch the settings, and
+    TF32 back, for every operator. On MPS, a PyTorch older than 2.15 raises ``RuntimeError``.
+    Other devices and float64 never touch the settings, and
     with PyTorch 2.9 or later, oneDNN's settings for the CPU are never touched (before, see
     :func:`_switch_cuda_matmul_off`).
 
@@ -184,6 +200,8 @@ def ensure_full_precision(device: str, dtype: str) -> None:
         The floating dtype of the operator, ``"float32"`` or ``"float64"``.
     """
     global _tf32_checked
+    if torch.device(device).type == "mps":
+        _check_version_on_mps()
     if _tf32_checked or dtype != "float32" or torch.device(device).type != "cuda":
         return
     switched = _switch_tf32_off()

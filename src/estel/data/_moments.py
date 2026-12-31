@@ -204,10 +204,8 @@ def gram_sums_by_pixel(a: Any, b: Any = None, with_gram: bool = True) -> tuple[A
     precision of the data, and the table holds ``P x (P + Q) x n`` numbers."""
     xp = _registry.backend_object_of(a).xp
     p = int(a.shape[-2]) if with_gram else 0
-    if b is None:
-        others = a
-    else:
-        others = xp.concat([a, b], axis=-2) if with_gram else b
+    kept = ([a] if with_gram else []) + ([] if b is None else [b])
+    others = kept[0] if len(kept) == 1 else xp.concat(kept, axis=-2)
     found = xp.sum(a[..., :, None, :] * xp.conj(others)[..., None, :, :], axis=-1)
     return None if b is None else found[..., p:], found[..., :p] if with_gram else None
 

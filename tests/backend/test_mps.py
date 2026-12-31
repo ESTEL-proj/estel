@@ -154,6 +154,17 @@ def test_double_precision_is_refused_on_mps(dtype: Any) -> None:
         _registry.current_backend().asarray(np.zeros(3), dtype, "mps")
 
 
+def test_an_old_pytorch_is_refused_on_mps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """PyTorch's issue 177734: wrong gradients of complex products, silently, in 2.10."""
+    for version in ("2.15.0", "2.16.1+cpu", "3.0.0a0"):
+        monkeypatch.setattr(torch, "__version__", version)
+        _registry.ensure_full_precision("torch", "mps", "float32")
+    monkeypatch.setattr(torch, "__version__", "2.14.1")
+    _registry.ensure_full_precision("torch", "cpu", "float32")
+    with pytest.raises(RuntimeError, match=r"needs PyTorch 2\.15 .*set_default_device\('cpu'\)"):
+        _registry.ensure_full_precision("torch", "mps", "float32")
+
+
 def test_a_synthesis_in_float64_from_statistics_on_mps_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -169,11 +180,11 @@ def test_a_synthesis_in_float64_from_statistics_on_mps_is_refused(
 
 
 def test_lbfgs_with_its_vectors_on_the_cpu_is_lbfgs() -> None:
-    """The way L-BFGS runs for MPS, on a point of the CPU, gives the iterates of the plain driver bit
-    for bit; a run stopped after 3 iterations resumes from its state on either."""
+    """The way L-BFGS runs for MPS, on a point of the CPU, gives the iterates of the plain driver
+    bit for bit; a run stopped after 3 iterations resumes from its state on either."""
     scale = torch.linspace(1.0, 30.0, 12)
     x0 = torch.from_numpy(np.random.default_rng(4).standard_normal(12).astype(np.float32))
-    options = {
+    options: dict[str, Any] = {
         "lr": 1.0, "max_eval": 40, "history_size": 5, "tolerance_grad": 0, "tolerance_change": 0
     }  # fmt: skip
 
@@ -182,7 +193,8 @@ def test_lbfgs_with_its_vectors_on_the_cpu_is_lbfgs() -> None:
 
     whole = _optim.lbfgs(fun, x0, max_iter=8, **options)
     again = _optim.lbfgs_on_cpu(fun, x0, max_iter=8, **options)
-    assert torch.equal(again.x, whole.x) and torch.equal(again.losses, whole.losses)
+    assert torch.equal(again.x, whole.x)
+    assert torch.equal(again.losses, whole.losses)
     assert again.n_evals == whole.n_evals
     first = _optim.lbfgs_on_cpu(fun, x0, max_iter=3, **options)
     for resume in (_optim.lbfgs, _optim.lbfgs_on_cpu):
